@@ -69,6 +69,7 @@ orcaslicer_add_cmake_project(OCCT
         -DINSTALL_DIR_INCLUDE=include/occt
         -DINSTALL_DIR_CMAKE=lib/cmake/occt
         -DUSE_TK=OFF
+        -DUSE_XLIB=OFF
         -DUSE_TBB=OFF
         -DUSE_FREETYPE=OFF
         -DUSE_FFMPEG=OFF

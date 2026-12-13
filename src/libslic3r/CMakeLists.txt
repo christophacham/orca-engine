@@ -389,6 +389,7 @@ set(lisbslic3r_sources
     MutablePriorityQueue.hpp
     NormalUtils.cpp
     NormalUtils.hpp
+    NanoSVG.cpp
     NSVGUtils.cpp
     NSVGUtils.hpp
     ObjColorUtils.cpp

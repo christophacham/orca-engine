@@ -2218,6 +2218,7 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ":" << __LINE__ << boost::format(", begin to assemble objects, size %1%\n")%m_objects.size();
         //only load objects in plate_id
         PlateData* current_plate_data = nullptr;
+        std::set<ModelInstance*> selected_instances;
         if ((plate_id > 0) && (plate_id <= m_plater_data.size())) {
             std::map<int, PlateData*>::iterator it =m_plater_data.find(plate_id);
             if (it != m_plater_data.end()) {
@@ -2230,7 +2231,7 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 return false;
             }
             if (current_plate_data) {
-                std::map<int, std::pair<int, int>>::iterator it = current_plate_data->obj_inst_map.find(object.first.second);
+                auto it = current_plate_data->obj_inst_map.find(object.first.second);
                 if (it == current_plate_data->obj_inst_map.end()) {
                     //not in current plate, skip
                     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ":" << __LINE__ << boost::format(", could not find object %1% in plate %2%, skip it\n")%object.first.second %plate_id;
@@ -2486,7 +2487,7 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             it++;
 
             //update the arrange order
-            std::map<int, std::pair<int, int>>::iterator map_it = current_plate_data->obj_inst_map.begin();
+            auto map_it = current_plate_data->obj_inst_map.begin();
             while (map_it != current_plate_data->obj_inst_map.end()) {
                 int obj_index, obj_id = map_it->first, inst_index = map_it->second.first;
                 IndexToPathMap::iterator index_iter = m_index_paths.find(obj_id);
@@ -2519,6 +2520,8 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 }
                 ModelInstance* inst =  obj->instances[inst_index];
                 inst->loaded_id = map_it->second.second;
+                if (current_plate_data->plate_index + 1 == plate_id)
+                    selected_instances.insert(inst);
                 map_it++;
             }
         }
@@ -2528,8 +2531,14 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             std::vector<size_t> delete_ids;
             for (int index = 0; index < m_model->objects.size(); index++) {
                 ModelObject* obj =  m_model->objects[index];
-                if (obj->volumes.size() == 0) {
-                    //remove this model objects
+                // Preserve the archive's membership when retargeting a plate to
+                // another printer. A larger bed can cover copies on adjacent plates.
+                if (m_plater_data.size() > 1 && !obj->volumes.empty()) {
+                    for (size_t i = obj->instances.size(); i-- > 0;)
+                        if (!selected_instances.count(obj->instances[i]))
+                            obj->delete_instance(i);
+                }
+                if (obj->volumes.empty() || obj->instances.empty()) {
                     delete_ids.push_back(index);
                 }
             }

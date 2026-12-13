@@ -53,6 +53,8 @@ orcaslicer_add_cmake_project(OpenCV
        ${_use_IPP}
        -DWITH_ITT=OFF
        -DWITH_FFMPEG=OFF
+       -DWITH_VA=OFF
+       -DWITH_VA_INTEL=OFF
        -DWITH_GPHOTO2=OFF
        -DWITH_GSTREAMER=OFF
        -DOPENCV_GAPI_GSTREAMER=OFF

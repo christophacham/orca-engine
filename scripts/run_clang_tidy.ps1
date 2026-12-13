@@ -205,7 +205,7 @@ if ($Compiler -eq "clang-cl" -and -not (Has "clang-cl")) {
 # slashes keep CMake from reading a backslash as an escape.
 $cmakeArgs = @("-S", ".", "-B", $BuildDir, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
     "-DCMAKE_C_COMPILER=$Compiler", "-DCMAKE_CXX_COMPILER=$Compiler",
-    "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DSLIC3R_PCH=OFF", "-DORCA_TOOLS=ON", "-DBUILD_TESTS=ON",
+    "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DSLIC3R_PCH=OFF", "-DSLIC3R_CAD=OFF", "-DBUILD_TESTS=ON",
     "-DDEP_BUILD_DIR=$($DepsDir -replace '\\', '/')")
 Write-Host "Configuring $BuildDir with $Compiler"
 New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
@@ -214,12 +214,6 @@ Invoke-Quiet { & cmake @cmakeArgs } $Log
 if ($LASTEXITCODE -ne 0) {
     Get-Content -LiteralPath $Log -Tail 20
     throw "Configuring failed; the full log is in $Log."
-}
-$HashLog = Join-Path $BuildDir "git_commit_hash.log"
-Invoke-Quiet { & cmake --build $BuildDir --target git_commit_hash_header } $HashLog
-if ($LASTEXITCODE -ne 0) {
-    Get-Content -LiteralPath $HashLog -Tail 20
-    throw "Generating git_commit_hash.h failed; the full log is in $HashLog."
 }
 
 # --- Base revision ------------------------------------------------------------
