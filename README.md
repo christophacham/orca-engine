@@ -58,7 +58,7 @@ curl -fsS -X DELETE "$base/v1/slices/$id"
 | `GET /v1/slices/{id}/gcode` | Downloads the completed job. Returns 409 until a result is available. |
 | `DELETE /v1/slices/{id}` | Cancels a pending job or removes its result. Returns 204. Unknown or expired IDs return 404. |
 
-Both POST endpoints accept multipart form data. Supply an STL, OBJ or 3MF in `file`. Optional fields are `printer`, `filament`, `process`, a one-based `plate` (default 1) and `settings` (a JSON object of Orca option names and scalar or array values). Use exact preset names. Raw meshes are centered on the bed. For 3MF projects, the selected plate retains its layout. The worker combines the system presets with embedded settings, replaces explicitly selected preset categories, applies plate settings, then applies the submitted overrides.
+Both POST endpoints accept multipart form data. Supply an STL, OBJ or 3MF in `file`. Optional fields are `printer`, `filament`, `process`, a one-based `plate` (default 1) and `settings` (a JSON object of Orca option names and scalar or array values). Use exact preset names. Single meshes use OrcaSlicer’s placement algorithm. Multiple raw objects are centered together. For 3MF projects, the selected plate retains its layout. The worker combines the system presets with embedded settings, replaces explicitly selected preset categories, applies plate settings, then applies the submitted overrides.
 
 The default raw-mesh setup uses MyKlipper 0.4 nozzle, Generic PLA @System and 0.20mm Standard @MyKlipper. Choose the actual machine and material before using the result. The API targets FFF printing. It returns plain G-code. It does not generate thumbnails, export sliced 3MF archives, execute post-processing scripts, or send jobs to printers. An OBJ upload contains a single file and cannot supply a bundle of external material files.
 
@@ -79,7 +79,7 @@ Use one ASGI process. Jobs and results belong to that process and are discarded 
 
 ## Native Release build
 
-The Linux build needs a C++17 toolchain, CMake, Ninja, Git, Perl, pkg-config, Autotools, libtool, NASM, Texinfo, zlib headers and standard archive utilities. See the Dockerfile for a Debian example. The dependency build creates a private prefix. Keep it separate from the main build.
+The Linux build needs a C++17 toolchain, CMake, Ninja, Git, Perl, pkg-config, Autotools, libtool, NASM, Texinfo, zlib headers and standard archive utilities. See the Dockerfile for a Debian example. The dependency build creates a private prefix. Keep it separate from the main build. If you use mise, make sure its NASM and ccache shims resolve to installed versions before configuration. For example, run the commands in a shell launched with `mise exec cmake@3.31.12 ninja@1.13.2 conda:nasm@2.16.03 github:ccache/ccache@4.14.3 -- bash`.
 
 ```sh
 export CMAKE_BUILD_PARALLEL_LEVEL=4
@@ -111,7 +111,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Set `ORCA_TEST_URL=http://127.0.0.1:8000` to run `tests/engine/test_live.py` against a running container. Otherwise the tests exercise the API and local executable together. Compare output with a matching OrcaSlicer build using `python3 tests/engine/parity.py --slicer /path/to/orca-slicer`. The comparison checks layer boundaries, executable commands except M73 progress, preset IDs, selected settings, filament use and estimated time on a tablet stand with two different configurations.
+Set `ORCA_TEST_URL=http://127.0.0.1:8000` to run `tests/engine/test_live.py` against a running container. Otherwise the tests exercise the API and local executable together. Compare output with a matching OrcaSlicer build using `python3 tests/engine/parity.py --slicer /path/to/orca-slicer`. Add `--api-url http://127.0.0.1:8000` to compare the HTTP download with the same reference. Use the exact upstream commit linked above, since different revisions can report the same development version. The comparison checks layer boundaries, executable commands except M73 progress, preset IDs, selected settings, filament use and estimated time on a tablet stand with two different configurations.
 
 ## Provenance
 

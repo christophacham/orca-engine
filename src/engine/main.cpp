@@ -1,5 +1,6 @@
 #include "Presets.hpp"
 
+#include "libslic3r/Arrange.hpp"
 #include "libslic3r/BoundingBox.hpp"
 #include "libslic3r/BuildVolume.hpp"
 #include "libslic3r/ClipperUtils.hpp"
@@ -9,6 +10,7 @@
 #include "libslic3r/Format/bbs_3mf.hpp"
 #include "libslic3r/GCode/GCodeProcessor.hpp"
 #include "libslic3r/Model.hpp"
+#include "libslic3r/ModelArrange.hpp"
 #include "libslic3r/Point.hpp"
 #include "libslic3r/Polygon.hpp"
 #include "libslic3r/Preset.hpp"
@@ -332,7 +334,26 @@ void prepare_model(Model &model, const DynamicPrintConfig &config, const Vec3d &
     if (plate_count == 0) {
         for (auto *object : model.objects)
             object->ensure_on_bed();
-        model.center_instances_around_point(BoundingBoxf(bed).center());
+        if (model.objects.size() == 1 && model.objects.front()->instances.size() == 1) {
+            // Use Orca's integer placement grid for raw meshes. Centering the
+            // floating-point bounding box can change rounded G-code coordinates.
+            ArrangePolygons items{get_instance_arrange_poly(model.objects.front()->instances.front(), config)};
+            ArrangePolygons excluded;
+            ArrangeParams params;
+            params.progressind = nullptr;
+            params.avoid_extrusion_cali_region = false;
+            params.align_center = config.option<ConfigOptionPoint>("best_object_pos")->value;
+            params.printable_height = height;
+            params.min_obj_distance = 0;
+            params.align_to_y_axis = config.opt_enum<PrinterStructure>("printer_structure") == PrinterStructure::psI3;
+            arrangement::update_arrange_items(items, excluded, &config, params);
+            arrangement::arrange(items, excluded, arrangement::get_shrink_bedpts(&config, params), params);
+            if (items.front().bed_idx != 0)
+                throw std::runtime_error("The object cannot be placed on the selected bed");
+            items.front().apply();
+        } else {
+            model.center_instances_around_point(BoundingBoxf(bed).center());
+        }
     }
     auto areas = config.option<ConfigOptionPointsGroups>("extruder_printable_area")->values;
     for (auto &point : bed)

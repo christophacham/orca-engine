@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare a live OrcaSlicer slice with orca-engine. Run from any directory.
 
-python3 tests/engine/parity.py [--slicer PATH] [--engine PATH]
+python3 tests/engine/parity.py [--slicer PATH] [--engine PATH | --api-url URL]
 Use --baseline-only to compare two independent upstream runs without an engine.
 Both binaries should use matching profile trees, including inherited presets.
 """
@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 import subprocess
+import time
 from itertools import zip_longest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -61,6 +62,31 @@ def slice_model(binary, directory, settings, upstream):
     return files[0]
 
 
+def slice_over_http(url, directory, settings):
+    from httpx2 import Client
+
+    fields = {"printer": PRINTER, "filament": FILAMENT, "process": PROCESS, "settings": json.dumps(settings)}
+    with Client(base_url=url, timeout=60) as client:
+        with MODEL.open("rb") as source:
+            response = client.post("/v1/slices", files={"file": (MODEL.name, source)}, data=fields)
+        response.raise_for_status()
+        job = "/v1/slices/" + response.json()["id"]
+        try:
+            deadline = time.monotonic() + 180
+            while time.monotonic() < deadline:
+                info = client.get(job).raise_for_status().json()
+                if info["status"] == "failed":
+                    raise SystemExit(info["error"])
+                if info["status"] == "completed":
+                    output = directory / "api.gcode"
+                    output.write_bytes(client.get(job + "/gcode").raise_for_status().content)
+                    return output
+                time.sleep(0.1)
+            raise SystemExit("HTTP slice timed out")
+        finally:
+            client.delete(job).raise_for_status()
+
+
 def read_slice(path, settings):
     lines = path.read_text(encoding="utf-8").splitlines()
     fields = dict(line[2:].split(" = ", 1) for line in lines if line.startswith("; ") and " = " in line)
@@ -106,19 +132,25 @@ def compare(reference, candidate):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--slicer", type=Path, default=ROOT.parent / "OrcaSlicer/build/src/orca-slicer")
-    parser.add_argument("--engine", type=Path, default=ROOT / "build/src/orca-engine")
-    parser.add_argument("--baseline-only", action="store_true")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--engine", type=Path, default=ROOT / "build/src/orca-engine")
+    target.add_argument("--api-url", help="Compare an HTTP service with the reference CLI")
+    target.add_argument("--baseline-only", action="store_true")
     args = parser.parse_args()
-    binary = args.slicer if args.baseline_only else args.engine
-    for executable in (args.slicer, binary):
-        if not executable.is_file():
-            parser.error(f"Missing binary {executable}")
+    if not args.slicer.is_file():
+        parser.error(f"Missing reference binary {args.slicer}")
+    if not args.api_url and not args.baseline_only and not args.engine.is_file():
+        parser.error(f"Missing engine binary {args.engine}")
     for settings in ({}, {"layer_height": 0.25, "wall_loops": 3}):
         print(f"{MODEL.name} with {settings or 'profile defaults'}", flush=True)
         with TemporaryDirectory(prefix="orca-parity-") as tmp:
             reference = slice_model(args.slicer.resolve(), Path(tmp) / "upstream", settings, True)
-            name = "upstream-repeat" if args.baseline_only else "engine"
-            candidate = slice_model(binary.resolve(), Path(tmp) / name, settings, args.baseline_only)
+            if args.api_url:
+                candidate = slice_over_http(args.api_url, Path(tmp), settings)
+            elif args.baseline_only:
+                candidate = slice_model(args.slicer.resolve(), Path(tmp) / "upstream-repeat", settings, True)
+            else:
+                candidate = slice_model(args.engine.resolve(), Path(tmp) / "engine", settings, False)
             compare(read_slice(reference, settings), read_slice(candidate, settings))
     print("PASS: upstream repeatability" if args.baseline_only else "PASS: engine parity")
 
