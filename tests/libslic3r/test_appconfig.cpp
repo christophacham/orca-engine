@@ -4,10 +4,11 @@
 #include <catch2/generators/catch_generators.hpp>
 #include "libslic3r/AppConfig.hpp"
 #include "libslic3r/Thread.hpp"
-#include "../slic3rutils/plugin_test_utils.hpp"
+#include "libslic3r/Utils.hpp"
 #include "test_utils.hpp"
 
 #include <boost/filesystem/operations.hpp>
+#include <boost/filesystem/path.hpp>
 
 #include <fstream>
 #include <ios>
@@ -16,6 +17,30 @@
 #include <string>
 
 using namespace Slic3r;
+
+namespace {
+// Point data_dir() at a throwaway directory for the lifetime of a test and
+// restore the previous value afterwards, so code under test writes into a
+// disposable tree and tests don't leak state into each other.
+struct ScopedDataDir
+{
+    ScopedTemporaryDir        tmp;   // owns the temp dir (create + recursive remove)
+    boost::filesystem::path   dir;   // = tmp.path(); kept as a member for callers
+    std::string               previous;
+
+    explicit ScopedDataDir(const std::string& tag)
+        : tmp("orca-" + tag), dir(tmp.path()), previous(data_dir())
+    {
+        set_data_dir(dir.string());
+    }
+
+    ~ScopedDataDir() { set_data_dir(previous); } // tmp removes the directory
+
+    ScopedDataDir(const ScopedDataDir&)            = delete;
+    ScopedDataDir& operator=(const ScopedDataDir&) = delete;
+};
+
+} // namespace
 
 TEST_CASE("Full collision-volume previews are opt-in and retain the user's preference", "[AppConfig][ExclusionVolume]")
 {

@@ -196,10 +196,10 @@ fi
 if [ "$OS" = Darwin ]; then
     ARCH=$(uname -m)
     DEPS_DIR="${DEPS_DIR:-deps/build/$ARCH}"
-    BUILD_DEPS_CMD="./build_release_macos.sh -d -a $ARCH"
+    BUILD_DEPS_CMD="cmake --build deps/build/$ARCH"
 else
     DEPS_DIR="${DEPS_DIR:-deps/build}"
-    BUILD_DEPS_CMD="./build_linux.sh -d"
+    BUILD_DEPS_CMD="cmake --build deps/build"
 fi
 case "$DEPS_DIR" in
     /*) ;;
@@ -221,7 +221,7 @@ fi
 # The same configure as CI. DEP_BUILD_DIR is named outright: CMake would otherwise
 # derive it from the build directory's name.
 cmake_args=(-S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release
-    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DSLIC3R_PCH=OFF -DORCA_TOOLS=ON -DBUILD_TESTS=ON
+    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DSLIC3R_PCH=OFF -DSLIC3R_CAD=OFF -DBUILD_TESTS=ON
     -DDEP_BUILD_DIR="$DEPS_DIR")
 if [ "$OS" = Darwin ]; then
     cmake_args+=(-DCMAKE_OSX_ARCHITECTURES="$ARCH" "-DCMAKE_IGNORE_PREFIX_PATH=/opt/local;/usr/local;/opt/homebrew")
@@ -233,10 +233,8 @@ mkdir -p "$BUILD_DIR"
 if ! cmake "${cmake_args[@]}" >"$BUILD_DIR/configure.log" 2>&1; then
     tail -n 20 "$BUILD_DIR/configure.log" >&2
     echo "Configuring failed; the full log is in $BUILD_DIR/configure.log." >&2
-    [ "$OS" = Linux ] && echo "Missing system libraries? Install them with: ./build_linux.sh -u" >&2
     exit 1
 fi
-cmake --build "$BUILD_DIR" --target git_commit_hash_header >/dev/null
 
 # --- Base revision ------------------------------------------------------------
 

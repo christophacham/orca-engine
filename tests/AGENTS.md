@@ -8,28 +8,18 @@ Rules for writing tests under `tests/`. [CATCH2.md](CATCH2.md) is the Catch2 ref
 - `fff_print`: the FFF slicing pipeline, from a `Model` plus config through `Print` and `PrintObject` to emitted G-code.
 - `sla_print`: SLA support-tree and pad geometry, support-point generation, raycast.
 - `libnest2d`: 2D nesting and packing.
-- `slic3rutils`: the Python plugin system and its slicing-pipeline bindings.
-- `automation`: the automation core: the command catalog's type, the dispatch core, the MCP protocol and transport, the replay model; no GUI library.
-- `curve_editor_gui` (in `slic3rutils/curve_editor_gui/`): the curve editor's graph panel, driven with native wxWidgets events. Its window tests carry the `RequiresDisplay` label and need a display, or `xvfb-run` on Linux; see [docs/HLSD/curve-editor.md](../docs/HLSD/curve-editor.md).
 - `filament_group`: filament-to-extruder grouping, checked against golden files.
-- `cli`: end-to-end runs of the built `orca-slicer` binary, Linux only. These tests carry the `RequiresApp` label, which the CI unit-test job excludes because it receives only `build/tests`; run them with `ctest --test-dir build/tests -C Release -L RequiresApp`.
+- `engine` and `api` cover the standalone CLI and HTTP service.
 
 ## Building and running
 
-Tests are off by default, so the build has to be told to include them.
-
-- Windows: `build_win.bat -ds --run-tests`, which builds the dependencies and the tests and runs them (`-l -x` for the clang-cl and Ninja build CI uses)
-- macOS: `./build_release_macos.sh -s -a arm64 -T`, which builds and runs them
-- Linux: `./build_linux.sh -t`, then `ctest --test-dir build/tests -C Release`
-
-Rebuild a single suite with `cmake --build build --config Release --target <suite>_tests`. Visual Studio, Xcode and the Ninja Multi-Config generator that `build_linux.sh` uses are all multi-configuration, so `ctest` needs `-C` on every platform; without it, tests registered with plain `add_test()` lose their labels and report "Not Run".
+Configure with `-DBUILD_TESTS=ON`, build all targets, then run `ctest --test-dir build -C Release --output-on-failure`.
 
 ## Where a test goes
 
 - Pick the suite by the production code the test exercises, not by how the test is written.
 - A property of a class that holds with no `Print` involved belongs in `libslic3r`. Behavior that depends on print settings, or produces or consumes G-code or slicing state, belongs in `fff_print`.
 - One file per subsystem, named `test_<subsystem>.cpp`. It owns every test for that subsystem, whether the test reads in-memory state or generated output.
-- `test_command_catalog.cpp`, `test_mcp_core.cpp` and `test_mcp_protocol.cpp` exist in both `automation` and `slic3rutils`: a case goes to `automation` when it compiles against `libslic3r_automation`'s headers alone, otherwise to the `slic3rutils` file of the same name.
 - When you add a file, list it in that suite's `CMakeLists.txt` in the same change.
 
 ## Use the existing helpers

@@ -31,7 +31,7 @@
 #include "Point.hpp"
 
 #define STB_TRUETYPE_IMPLEMENTATION // force following include to generate implementation
-#include "imgui/imstb_truetype.h" // stbtt_fontinfo
+#include "stb/stb_truetype.h" // stbtt_fontinfo
 #include "Utils.hpp" // ScopeGuard
 
 #include <Triangulation.hpp> // CGAL project

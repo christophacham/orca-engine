@@ -21,7 +21,6 @@ add_executable(${_TEST_NAME}_tests
     test_arachne_walls.cpp
     test_arrange.cpp
     test_assemble_list.cpp
-    test_bambu_networking.cpp
     test_belt_brim.cpp
     # Mouse ear detection is pure contour geometry; the slicing pipeline stays in fff_print.
     test_brim.cpp
@@ -133,6 +132,5 @@ endif ()
 
 set_property(TARGET ${_TEST_NAME}_tests PROPERTY FOLDER "tests")
 
-orcaslicer_copy_test_dlls()
 
 orcaslicer_discover_tests(${_TEST_NAME}_tests)
