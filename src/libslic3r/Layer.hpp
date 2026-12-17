@@ -40,9 +40,7 @@ namespace FillLightning {
     class Generator;
 };
 
-namespace sla {
-    class IndexedMesh;
-};
+class IndexedMesh;
 
 class LayerRegion
 {
@@ -226,7 +224,7 @@ public:
     static int              choose_ironing_extruder(const PrintRegionConfig &cfg,
                                                     bool spiral_mode,
                                                     bool is_topmost_layer);
-    void                    make_contour_z(const sla::IndexedMesh &mesh);
+    void                    make_contour_z(const IndexedMesh &mesh);
 
     void                    export_region_slices_to_svg(const char *path) const;
     void                    export_region_fill_surfaces_to_svg(const char *path) const;

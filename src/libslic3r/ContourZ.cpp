@@ -5,7 +5,7 @@
 #include "Line.hpp"
 #include "Point.hpp"
 #include "Print.hpp"
-#include "SLA/IndexedMesh.hpp"
+#include "IndexedMesh.hpp"
 #include "libslic3r.h"
 #include <Eigen/Core>
 #include <cfloat>
@@ -20,7 +20,7 @@
 
 namespace Slic3r {
 
-static void contour_extrusion_entity(LayerRegion *region, const sla::IndexedMesh &mesh, ExtrusionEntity *extr);
+static void contour_extrusion_entity(LayerRegion *region, const IndexedMesh &mesh, ExtrusionEntity *extr);
 
 static double follow_slope_down(double angle_rad, double dist)
 {
@@ -37,7 +37,7 @@ static double slope_from_normal(const Eigen::Vector3d& normal)
 	return angle_rad;
 }
 
-static bool contour_extrusion_path(LayerRegion *region, const sla::IndexedMesh &mesh, ExtrusionPath &path)
+static bool contour_extrusion_path(LayerRegion *region, const IndexedMesh &mesh, ExtrusionPath &path)
 {
     if (path.role() != erTopSolidInfill && path.role() != erIroning && path.role() != erExternalPerimeter && path.role() != erPerimeter) {
 		return false;
@@ -81,7 +81,7 @@ static bool contour_extrusion_path(LayerRegion *region, const sla::IndexedMesh &
             coordf_t x = p.x();
 			coordf_t y = p.y();
 
-			sla::IndexedMesh::hit_result hit_up = mesh.query_ray_hit({x, y, mesh_slice_z}, {0.0, 0.0, 1.0});
+			IndexedMesh::hit_result hit_up = mesh.query_ray_hit({x, y, mesh_slice_z}, {0.0, 0.0, 1.0});
 
 			double d = hit_up.distance() - (layer->print_z - layer->slice_z);
 
@@ -166,28 +166,28 @@ static bool contour_extrusion_path(LayerRegion *region, const sla::IndexedMesh &
 	return true;
 }
 
-static void contour_extrusion_multipath(LayerRegion *region, const sla::IndexedMesh &mesh, ExtrusionMultiPath &multipath) 
+static void contour_extrusion_multipath(LayerRegion *region, const IndexedMesh &mesh, ExtrusionMultiPath &multipath) 
 {
 	for (ExtrusionPath &path : multipath.paths) {
 		contour_extrusion_path(region, mesh, path);
 	}
 }
 
-static void contour_extrusion_loop(LayerRegion *region, const sla::IndexedMesh &mesh, ExtrusionLoop &loop) 
+static void contour_extrusion_loop(LayerRegion *region, const IndexedMesh &mesh, ExtrusionLoop &loop) 
 {
 	for (ExtrusionPath &path : loop.paths) {
 		contour_extrusion_path(region, mesh, path);
 	}
 }
 
-static void contour_extrusion_entitiy_collection(LayerRegion *region, const sla::IndexedMesh &mesh, ExtrusionEntityCollection &collection)
+static void contour_extrusion_entitiy_collection(LayerRegion *region, const IndexedMesh &mesh, ExtrusionEntityCollection &collection)
 {
 	for (ExtrusionEntity *entity : collection.entities) {
 		contour_extrusion_entity(region, mesh, entity);
 	}
 }
 
-static void contour_extrusion_entity(LayerRegion *region, const sla::IndexedMesh &mesh, ExtrusionEntity *extr)
+static void contour_extrusion_entity(LayerRegion *region, const IndexedMesh &mesh, ExtrusionEntity *extr)
 {
 	const ExtrusionPathSloped *sloped = dynamic_cast<const ExtrusionPathSloped*>(extr);
 	if (sloped != nullptr) {
@@ -229,7 +229,7 @@ static void contour_extrusion_entity(LayerRegion *region, const sla::IndexedMesh
 	return;
 }
 
-static void handle_extrusion_collection(LayerRegion *region, const sla::IndexedMesh &mesh, ExtrusionEntityCollection &collection, std::initializer_list<ExtrusionRole> roles) {
+static void handle_extrusion_collection(LayerRegion *region, const IndexedMesh &mesh, ExtrusionEntityCollection &collection, std::initializer_list<ExtrusionRole> roles) {
     for (ExtrusionEntity* extr : collection.entities) {
         if (!contains(roles, extr->role())) {
 			continue;
@@ -239,7 +239,7 @@ static void handle_extrusion_collection(LayerRegion *region, const sla::IndexedM
     }
 }
 
-void Layer::make_contour_z(const sla::IndexedMesh &mesh)
+void Layer::make_contour_z(const IndexedMesh &mesh)
 {
 	for (LayerRegion *region : this->regions()) {
         if (!region->region().config().zaa_enabled)

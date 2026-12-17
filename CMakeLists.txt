@@ -101,8 +101,6 @@ else()
 endif()
 
 option(SLIC3R_STATIC            "Compile OrcaSlicer with static libraries (Boost, TBB)" ${SLIC3R_STATIC_INITIAL})
-option(SLIC3R_OPENVDB           "Compile OrcaSlicer with OpenVDB (used only by SLA hollowing)" 0)
-option(SLIC3R_CAD               "Enable the optional CAD geometry kernel" 0)
 option(SLIC3R_PROFILE           "Compile OrcaSlicer with an invasive Shiny profiler" 0)
 option(SLIC3R_PCH               "Use precompiled headers" 1)
 option(SLIC3R_WARNINGS          "Emit compiler warnings for OrcaSlicer sources" 1)
@@ -112,8 +110,6 @@ option(SLIC3R_MSVC_PDB          "Generate PDB files on MSVC in Release mode" 1)
 option(SLIC3R_RELATIVE_DEBUG_PATHS "Record a relative compilation directory in debug info (clang-cl)" 0)
 option(SLIC3R_ASAN              "Enable ASan on Clang and GCC" 0)
 option(SLIC3R_GLIBCXX_ASSERTIONS "Enable libstdc++'s lightweight checks (_GLIBCXX_ASSERTIONS)" 0)
-
-set(OPENVDB_FIND_MODULE_PATH "" CACHE PATH "Path to OpenVDB installation's find modules.")
 
 set(IS_CROSS_COMPILE FALSE)
 
@@ -188,10 +184,6 @@ foreach (_cache_var ${_cache_vars})
         message(STATUS "${_cache_var}: ${${_cache_var}}")
     endif ()
 endforeach()
-
-if (SLIC3R_CAD)
-    add_definitions(-DSLIC3R_CAD)
-endif ()
 
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
     message(STATUS "Automatically setting CMAKE_INSTALL_PREFIX")
@@ -662,7 +654,6 @@ find_package(TBB REQUIRED)
 # The Intel TBB library will use the std::exception_ptr feature of C++11.
 # add_definitions(-DTBB_USE_CAPTURED_EXCEPTION=0)
 
-find_package(OpenSSL REQUIRED)
 find_package(ZLIB REQUIRED)
 
 # Linux links the system libexpat when it is the pinned version; every other case
@@ -683,26 +674,6 @@ else ()
 endif ()
 
 find_package(NLopt 1.4 REQUIRED)
-
-if (SLIC3R_OPENVDB)
-    if(SLIC3R_STATIC)
-        set(OPENVDB_USE_STATIC_LIBS ON)
-        set(USE_BLOSC TRUE)
-    endif ()
-
-    find_package(OpenVDB 5.0 COMPONENTS openvdb)
-    if(OpenVDB_FOUND)
-        slic3r_remap_configs(IlmBase::Half RelWithDebInfo Release)
-        slic3r_remap_configs(Blosc::blosc RelWithDebInfo Release)
-    else ()
-        message(FATAL_ERROR "OpenVDB could not be found with the bundled find module. "
-                       "You can try to specify the find module location of your "
-                       "OpenVDB installation with the OPENVDB_FIND_MODULE_PATH cache variable, "
-                       "or configure with -DSLIC3R_OPENVDB=OFF to build without SLA hollowing.")
-    endif ()
-else ()
-    message(STATUS "SLIC3R_OPENVDB is OFF: building without OpenVDB (SLA hollowing disabled).")
-endif ()
 
 # Bundled sources set their own warning flags, and a plain -Wall there means /Wall
 # (= -Weverything) under clang-cl. Target options are applied after the ones a target

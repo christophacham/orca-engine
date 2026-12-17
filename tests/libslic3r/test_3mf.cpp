@@ -33,9 +33,6 @@
 #include <miniz.h>
 #include "libslic3r/TriangleMesh.hpp"
 #include "libslic3r/TriangleSelector.hpp"
-#include "libslic3r/TextureDisplacement.hpp"
-#include "libslic3r/EmbossShape.hpp"
-#include "libslic3r/TextConfiguration.hpp"
 #include <memory>
 #include <optional>
 #include <cstdint>
@@ -456,22 +453,8 @@ SCENARIO("Mirrored instance transforms survive 3mf round trips", "[3mf][Regressi
     }
 }
 
-// The recipe is an opaque binary blob (CadDocument::serialize_recipe()), so the 3mf backend has
-// to carry it byte-for-byte — no XML/text mangling, embedded NULs intact.
-static std::string make_cad_recipe()
-{
-    // Built from an explicit length, not append(const char*), which would stop at the first
-    // embedded NUL — the one thing this blob exists to prove survives the archive.
-    static const char blob[] = "\x01" "RECIPE" "\0" "\xff\xfe\x00\x10" "cad-features-blob";
-    return std::string(blob, sizeof(blob) - 1);
-}
-
-static const std::string CAD_RECIPE_ENTRY        = "Metadata/orca_cad.bin";
-static const std::string LEGACY_CAD_RECIPE_ENTRY = "Metadata/SnapOrca_cad.bin";
-
 // Pulls one named entry out of a 3mf archive; false when it is absent.
-static bool read_cad_recipe_entry(const std::string& path, std::string& out,
-                                  const std::string& entry = CAD_RECIPE_ENTRY)
+static bool read_3mf_entry(const std::string& path, std::string& out, const std::string& entry)
 {
     mz_zip_archive zip;
     mz_zip_zero_struct(&zip);
@@ -525,23 +508,6 @@ static bool rewrite_3mf_entries(const std::string& path, const std::function<boo
         out.add_entry(e.first, e.second.data(), e.second.size());
     out.finalize();
     return changed;
-}
-
-// Rewrites the archive at `path` with the recipe entry back under the name it had before the
-// rename, which is what every project saved by an earlier build looks like on disk. Generated
-// rather than checked in because a whole project archive is not frozen evidence the way a bare
-// recipe blob is -- it has to be whatever today's exporter writes, with only the name aged.
-static void rename_cad_recipe_entry_to_legacy(const std::string& path)
-{
-    const bool renamed = rewrite_3mf_entries(path, [](std::string& name, std::string&) {
-        if (!boost::algorithm::iequals(name, CAD_RECIPE_ENTRY))
-            return false;
-        name = LEGACY_CAD_RECIPE_ENTRY;
-        return true;
-    });
-    // Without this the scenario would degrade silently into re-testing the new name if the
-    // exporter's constant ever moved again: every load below would still pass.
-    REQUIRE(renamed);
 }
 
 // Replaces the first occurrence of `from` in any entry whose name ends with `suffix`.
@@ -684,8 +650,8 @@ TEST_CASE("A plate's G-code statistics are stored next to its G-code", "[3mf]")
     REQUIRE(store_bbs_3mf(sp));
 
     std::string stored;
-    REQUIRE(read_cad_recipe_entry(path, stored, "Metadata/plate_1.gcode"));
-    CHECK(read_cad_recipe_entry(path, stored, "Metadata/plate_1.statistics.json") == with_statistics);
+    REQUIRE(read_3mf_entry(path, stored, "Metadata/plate_1.gcode"));
+    CHECK(read_3mf_entry(path, stored, "Metadata/plate_1.statistics.json") == with_statistics);
     if (with_statistics)
         CHECK(stored == plate.statistics);
 }
@@ -848,314 +814,6 @@ TEST_CASE("A project with malformed paint data loads without the damaged facet",
     REQUIRE_NOTHROW(selector.deserialize(data));
     REQUIRE(selector.num_facets(EnforcerBlockerType::Extruder2) == 0);
     REQUIRE(selector.num_facets(EnforcerBlockerType::Extruder3) == 1);
-}
-
-// Paints `triangles` of `volume` on texture displacement layer slot `slot`.
-static void paint_texture_slot(ModelVolume& volume, int slot, std::initializer_list<int> triangles)
-{
-    TriangleSelector selector(volume.mesh());
-    for (const int triangle : triangles)
-        selector.set_facet(triangle, EnforcerBlockerType::ENFORCER);
-    REQUIRE(volume.texture_displacement_facet(slot).set(selector));
-}
-
-// Every triangle's texture paint on every slot, in the form the exporter writes it, so two volumes
-// compare equal only when the same triangles are painted on the same slots.
-static std::vector<std::string> texture_paint(const ModelVolume& volume)
-{
-    std::vector<std::string> paint;
-    for (int slot = 0; slot < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++slot)
-        for (size_t i = 0; i < volume.mesh().its.indices.size(); ++i)
-            paint.push_back(volume.texture_displacement_facet(slot).get_triangle_as_string(int(i)));
-    return paint;
-}
-
-// A cube with one texture displacement layer in slot 2 and texture paint on gapped triangles of two
-// slots. The layer's image bytes need not decode: the archive stores them as they are.
-static ModelVolume& add_texture_displaced_cube(Model& model)
-{
-    ModelObject* object = model.add_object();
-    ModelVolume* volume = object->add_volume(make_cube(10., 10., 10.));
-    object->add_instance();
-
-    TextureDisplacementLayer layer;
-    layer.slot       = 2;
-    layer.name       = "Bark";
-    layer.depth_mm   = 1.25f;
-    layer.image_data = std::make_shared<std::vector<unsigned char>>(std::vector<unsigned char>{ 0x89, 'P', 'N', 'G', 1, 2, 3 });
-    volume->texture_displacement_layers.push_back(layer);
-    volume->texture_displacement_options.active_slot = 2;
-
-    paint_texture_slot(*volume, 2, { 3, 7 });
-    paint_texture_slot(*volume, 5, { 10 });
-    return *volume;
-}
-
-TEST_CASE("Texture displacement layers, textures and paint survive a project round trip", "[3mf]")
-{
-    // A single model file, and one file per object (read by a separate importer).
-    const SaveStrategy strategy = GENERATE(SaveStrategy::Zip64 | SaveStrategy::Silence,
-                                           SaveStrategy::Zip64 | SaveStrategy::Silence | SaveStrategy::SplitModel);
-    INFO("save strategy " << int(strategy));
-
-    ScopedTemporaryFile temp(".3mf");
-    Model               source;
-    const ModelVolume&  painted = add_texture_displaced_cube(source);
-    const std::vector<std::string> paint = texture_paint(painted);
-    REQUIRE(std::count_if(paint.begin(), paint.end(), [](const std::string& s) { return !s.empty(); }) == 3);
-    store_project(source, temp.string(), strategy);
-
-    ScopedTemporaryDir backup_dir("orca_texdisp_dst");
-    Model              model;
-    REQUIRE(load_project(temp.string(), model, backup_dir));
-    REQUIRE(model.objects.size() == 1);
-    const ModelVolume& volume = *model.objects.front()->volumes.front();
-
-    REQUIRE(volume.texture_displacement_layers.size() == 1);
-    const TextureDisplacementLayer& layer = volume.texture_displacement_layers.front();
-    CHECK(layer.slot == 2);
-    CHECK(layer.name == "Bark");
-    CHECK_THAT(layer.depth_mm, Catch::Matchers::WithinAbs(1.25f, 1e-6f));
-    REQUIRE(layer.image_data);
-    CHECK(*layer.image_data == *painted.texture_displacement_layers.front().image_data);
-    CHECK(volume.texture_displacement_options.active_slot == 2);
-    CHECK(texture_paint(volume) == paint);
-}
-
-TEST_CASE("Volumes sharing a mesh keep their own texture displacement paint", "[3mf]")
-{
-    Model        source;
-    ModelObject* first_object = source.add_object();
-    ModelVolume* first        = first_object->add_volume(make_cube(10., 10., 10.));
-    first_object->add_instance();
-    ModelVolume* second = source.add_object(*first_object)->volumes.front();
-    REQUIRE(second->mesh_ptr() == first->mesh_ptr());
-    paint_texture_slot(*first, 0, { 3 });
-    paint_texture_slot(*second, 0, { 7 });
-
-    // What a project save from the app uses: one file per object, an identical mesh written once.
-    ScopedTemporaryFile temp(".3mf");
-    store_project(source, temp.string(),
-                  SaveStrategy::Zip64 | SaveStrategy::Silence | SaveStrategy::SplitModel | SaveStrategy::ShareMesh);
-
-    ScopedTemporaryDir backup_dir("orca_texdisp_dst");
-    Model              model;
-    REQUIRE(load_project(temp.string(), model, backup_dir));
-    REQUIRE(model.objects.size() == 2);
-    CHECK(texture_paint(*model.objects[0]->volumes.front()) == texture_paint(*first));
-    CHECK(texture_paint(*model.objects[1]->volumes.front()) == texture_paint(*second));
-}
-
-TEST_CASE("A texture displacement layer never loads its image from outside the project", "[3mf]")
-{
-    // A file the layer names, on the machine opening the project, that the project did not carry.
-    ScopedTemporaryFile texture(".png");
-    {
-        boost::nowide::ofstream file(texture.string(), std::ios::binary);
-        file << "not part of the project";
-    }
-    REQUIRE(boost::filesystem::file_size(texture.path()) > 0);
-
-    Model        source;
-    ModelObject* object = source.add_object();
-    ModelVolume* volume = object->add_volume(make_cube(10., 10., 10.));
-    object->add_instance();
-    TextureDisplacementLayer layer;
-    layer.slot     = 0;
-    layer.name     = "Elsewhere";
-    layer.path     = texture.string();
-    layer.depth_mm = 0.75f;
-    volume->texture_displacement_layers.push_back(layer);
-
-    ScopedTemporaryFile temp(".3mf");
-    store_project(source, temp.string(), SaveStrategy::Zip64 | SaveStrategy::Silence);
-
-    ScopedTemporaryDir backup_dir("orca_texdisp_dst");
-    Model              model;
-    REQUIRE(load_project(temp.string(), model, backup_dir));
-    REQUIRE(model.objects.size() == 1);
-    const std::vector<TextureDisplacementLayer>& layers = model.objects.front()->volumes.front()->texture_displacement_layers;
-    REQUIRE(layers.size() == 1);
-    CHECK(layers.front().name == "Elsewhere");
-    CHECK_THAT(layers.front().depth_mm, Catch::Matchers::WithinAbs(0.75f, 1e-6f));
-    CHECK_FALSE(layers.front().image_data);
-}
-
-TEST_CASE("A project with a malformed texture displacement value still loads", "[3mf][Regression]")
-{
-    const auto [from, to] = GENERATE(table<std::string, std::string>({
-        { "\"islands\":[]", "\"islands\":[[null,0,0,1]]" }, // a number that is null
-        { "\"slot\":2", "\"slot\":8" },                     // a slot past the last
-    }));
-    INFO(from << " -> " << to);
-
-    ScopedTemporaryFile temp(".3mf");
-    Model               source;
-    const ModelVolume&  painted = add_texture_displaced_cube(source);
-    store_project(source, temp.string(), SaveStrategy::Zip64 | SaveStrategy::Silence);
-    REQUIRE(replace_in_3mf_entry(temp.string(), ".json", from, to));
-
-    ScopedTemporaryDir backup_dir("orca_texdisp_dst");
-    Model              model;
-    bool               loaded = false;
-    REQUIRE_NOTHROW(loaded = load_project(temp.string(), model, backup_dir));
-    REQUIRE(loaded);
-    REQUIRE(model.objects.size() == 1);
-    const ModelVolume& volume = *model.objects.front()->volumes.front();
-    // The layer stack is dropped as a whole; the paint, stored apart from it, still loads.
-    CHECK(volume.texture_displacement_layers.empty());
-    CHECK(texture_paint(volume) == texture_paint(painted));
-}
-
-// The recipe lives only in the BBS-native backend, because that is the only one that runs:
-// store_bbs_3mf is the sole exporter the app calls, and 3mf.cpp's load_3mf is reached only for
-// files fingerprinted as PrusaSlicer's, which never carry a recipe. This locks in both halves:
-// the archive entry is at the exact path the importer looks for, and the recipe comes back
-// through the real importer.
-SCENARIO("CAD recipe is embedded in the BBS 3mf archive", "[3mf][CAD]") {
-    GIVEN("a model carrying a binary cad_recipe") {
-        Model model;
-        std::string src = std::string(TEST_DATA_DIR) + "/test_3mf/Prusa.stl";
-        REQUIRE(load_stl(src.c_str(), &model));
-        model.add_default_instances();
-
-        // store_bbs_3mf stages its metadata through the model's backup path; point it at a
-        // writable temp dir, as the sibling BBS scenarios do. The process-global
-        // set_temporary_dir() would leak into every test that ran afterwards.
-        ScopedTemporaryDir backup_dir("orca_cad");
-        model.set_backup_path(backup_dir.string());
-
-        const std::string recipe = make_cad_recipe();
-        model.cad_recipe = recipe;
-
-        WHEN("saved through the BBS backend (the format the GUI uses)") {
-            ScopedTemporaryFile temp(".3mf");
-            const std::string test_file = temp.string();
-
-            DynamicPrintConfig cfg;
-            StoreParams sp;
-            sp.path     = test_file.c_str();
-            sp.model    = &model;
-            sp.config   = &cfg;
-            sp.strategy = SaveStrategy::Zip64 | SaveStrategy::Silence;
-            REQUIRE(store_bbs_3mf(sp));
-
-            THEN("the archive entry is present byte-for-byte") {
-                std::string got;
-                REQUIRE(read_cad_recipe_entry(test_file, got));
-                REQUIRE(got.size() == recipe.size());
-                REQUIRE(got == recipe);
-            }
-
-            THEN("the importer restores it onto the loaded model") {
-                Model dst_model;
-                ScopedTemporaryDir dst_backup_dir("orca_cad_dst");
-                dst_model.set_backup_path(dst_backup_dir.string());
-
-                DynamicPrintConfig dst_config;
-                ConfigSubstitutionContext ctxt{ ForwardCompatibilitySubstitutionRule::Enable };
-                PlateDataPtrs        dst_plates;
-                std::vector<Preset*> project_presets;
-                bool   is_bbl_3mf = false, is_orca_3mf = false;
-                Semver file_version;
-                REQUIRE(load_bbs_3mf(test_file.c_str(), &dst_config, &ctxt, &dst_model, &dst_plates,
-                                     &project_presets, &is_bbl_3mf, &is_orca_3mf, &file_version, nullptr,
-                                     LoadStrategy::LoadModel | LoadStrategy::LoadConfig));
-                REQUIRE(dst_model.cad_recipe.size() == recipe.size());
-                REQUIRE(dst_model.cad_recipe == recipe);
-
-                release_PlateData_list(dst_plates);
-            }
-        }
-
-        WHEN("the same model is saved with no recipe") {
-            model.cad_recipe.clear();
-            ScopedTemporaryFile temp(".3mf");
-            const std::string test_file = temp.string();
-
-            DynamicPrintConfig cfg;
-            StoreParams sp;
-            sp.path     = test_file.c_str();
-            sp.model    = &model;
-            sp.config   = &cfg;
-            sp.strategy = SaveStrategy::Zip64 | SaveStrategy::Silence;
-            REQUIRE(store_bbs_3mf(sp));
-
-            THEN("no entry is written at all") {
-                std::string got;
-                REQUIRE_FALSE(read_cad_recipe_entry(test_file, got));
-            }
-        }
-    }
-}
-
-// The recipe entry was renamed from Metadata/SnapOrca_cad.bin to Metadata/orca_cad.bin. Nothing
-// in the blob marks that move, so a reader that knows only the new name loads a project written
-// before it with an empty cad_recipe and no error at all — a feature tree gone with no symptom
-// but an empty Design tab. The importer must still accept the old name; the exporter may never
-// write it.
-SCENARIO("a project saved under the pre-rename recipe name still loads", "[3mf][CAD]") {
-    GIVEN("a project whose recipe entry carries the old name") {
-        Model model;
-        std::string src = std::string(TEST_DATA_DIR) + "/test_3mf/Prusa.stl";
-        REQUIRE(load_stl(src.c_str(), &model));
-        model.add_default_instances();
-        const std::string recipe = make_cad_recipe();
-        model.cad_recipe = recipe;
-
-        WHEN("it was written by the BBS backend") {
-            ScopedTemporaryDir backup_dir("orca_cad_legacy");
-            model.set_backup_path(backup_dir.string());
-
-            ScopedTemporaryFile temp(".3mf");
-            const std::string test_file = temp.string();
-            DynamicPrintConfig cfg;
-            StoreParams sp;
-            sp.path     = test_file.c_str();
-            sp.model    = &model;
-            sp.config   = &cfg;
-            sp.strategy = SaveStrategy::Zip64 | SaveStrategy::Silence;
-            REQUIRE(store_bbs_3mf(sp));
-            rename_cad_recipe_entry_to_legacy(test_file);
-
-            // Catch2 replays the enclosing sections per THEN, so one load here serves both.
-            Model dst_model;
-            ScopedTemporaryDir dst_backup_dir("orca_cad_legacy_dst");
-            dst_model.set_backup_path(dst_backup_dir.string());
-
-            DynamicPrintConfig dst_config;
-            ConfigSubstitutionContext ctxt{ ForwardCompatibilitySubstitutionRule::Enable };
-            PlateDataPtrs        dst_plates;
-            std::vector<Preset*> project_presets;
-            bool   is_bbl_3mf = false, is_orca_3mf = false;
-            Semver file_version;
-            REQUIRE(load_bbs_3mf(test_file.c_str(), &dst_config, &ctxt, &dst_model, &dst_plates,
-                                 &project_presets, &is_bbl_3mf, &is_orca_3mf, &file_version, nullptr,
-                                 LoadStrategy::LoadModel | LoadStrategy::LoadConfig));
-            release_PlateData_list(dst_plates);
-
-            THEN("the recipe still comes back byte-for-byte") {
-                REQUIRE(dst_model.cad_recipe == recipe);
-            }
-
-            THEN("re-saving migrates it to the new name and leaves the old one behind") {
-                ScopedTemporaryFile again(".3mf");
-                const std::string resaved = again.string();
-                DynamicPrintConfig cfg2;
-                StoreParams sp2;
-                sp2.path     = resaved.c_str();
-                sp2.model    = &dst_model;
-                sp2.config   = &cfg2;
-                sp2.strategy = SaveStrategy::Zip64 | SaveStrategy::Silence;
-                REQUIRE(store_bbs_3mf(sp2));
-
-                std::string got;
-                REQUIRE(read_cad_recipe_entry(resaved, got));
-                REQUIRE(got == recipe);
-                REQUIRE_FALSE(read_cad_recipe_entry(resaved, got, LEGACY_CAD_RECIPE_ENTRY));
-            }
-        }
-    }
 }
 
 // .3mf multi-nozzle round-trip.
@@ -2709,7 +2367,7 @@ SCENARIO("thumbnail relationships are declared only for thumbnails that were wri
 
             THEN("the package declares no thumbnail relationship") {
                 std::string rels;
-                REQUIRE(read_cad_recipe_entry(temp.string(), rels, "_rels/.rels"));
+                REQUIRE(read_3mf_entry(temp.string(), rels, "_rels/.rels"));
                 CHECK(rels.find("3dmodel") != std::string::npos);        // the model is still declared
                 CHECK(rels.find("plate_1.png") == std::string::npos);
                 CHECK(rels.find("thumbnail") == std::string::npos);
@@ -2726,13 +2384,13 @@ SCENARIO("thumbnail relationships are declared only for thumbnails that were wri
 
             THEN("the relationships name it, and the parts are in the package") {
                 std::string rels;
-                REQUIRE(read_cad_recipe_entry(temp.string(), rels, "_rels/.rels"));
+                REQUIRE(read_3mf_entry(temp.string(), rels, "_rels/.rels"));
                 CHECK(rels.find("/Metadata/plate_1.png") != std::string::npos);
                 CHECK(rels.find("/Metadata/plate_1_small.png") != std::string::npos);
 
                 std::string part;
-                CHECK(read_cad_recipe_entry(temp.string(), part, "Metadata/plate_1.png"));
-                CHECK(read_cad_recipe_entry(temp.string(), part, "Metadata/plate_1_small.png"));
+                CHECK(read_3mf_entry(temp.string(), part, "Metadata/plate_1.png"));
+                CHECK(read_3mf_entry(temp.string(), part, "Metadata/plate_1_small.png"));
             }
         }
     }
@@ -2924,78 +2582,17 @@ SCENARIO("a rendered no-light thumbnail does not suppress the plate thumbnail", 
 
             THEN("the plate thumbnail is still copied in from disk") {
                 std::string got;
-                REQUIRE(read_cad_recipe_entry(test_file, got, "Metadata/plate_1.png"));
+                REQUIRE(read_3mf_entry(test_file, got, "Metadata/plate_1.png"));
                 REQUIRE(got == png_body);
             }
 
             THEN("the rendered no-light thumbnail is written as well") {
                 std::string got;
-                REQUIRE(read_cad_recipe_entry(test_file, got, "Metadata/plate_no_light_1.png"));
+                REQUIRE(read_3mf_entry(test_file, got, "Metadata/plate_no_light_1.png"));
                 REQUIRE_FALSE(got.empty());
             }
         }
     }
-}
-
-TEST_CASE("A text part's arc radius survives a project round trip", "[3mf][Emboss]")
-{
-    ScopedTemporaryDir  backup_dir("orca_arc_text_reload");
-    ScopedTemporaryFile file(".3mf");
-    Model               source;
-    ModelObject        *object = source.add_object();
-    object->add_instance();
-    // A text bent along a circle, then a straight one as every project had before the radius existed.
-    const std::optional<float> radii[] = {-12.5f, std::nullopt};
-    double                     size    = 1.;
-    for (const std::optional<float> &radius : radii) {
-        ModelVolume      *volume = object->add_volume(make_cube(size, size, size));
-        TextConfiguration text;
-        text.text                  = "Radial";
-        text.style.prop.arc_radius = radius;
-        volume->text_configuration = text;
-        volume->emboss_shape       = EmbossShape{};
-        size += 1.;
-    }
-    store_project(source, file.string(), SaveStrategy::Zip64 | SaveStrategy::Silence);
-
-    Model restored;
-    REQUIRE(load_project(file.string(), restored, backup_dir));
-    REQUIRE(restored.objects.size() == 1);
-    const ModelVolumePtrs &volumes = restored.objects.front()->volumes;
-    REQUIRE(volumes.size() == 2);
-
-    REQUIRE(volumes[0]->text_configuration.has_value());
-    const std::optional<float> &bent = volumes[0]->text_configuration->style.prop.arc_radius;
-    REQUIRE(bent.has_value());
-    CHECK_THAT(static_cast<double>(*bent), Catch::Matchers::WithinAbs(-12.5, 1e-4));
-
-    REQUIRE(volumes[1]->text_configuration.has_value());
-    CHECK_FALSE(volumes[1]->text_configuration->style.prop.arc_radius.has_value());
-}
-
-TEST_CASE("A text part's arc radius that is not a number is dropped on load", "[3mf][Emboss]")
-{
-    const std::string   bad = GENERATE("nan", "inf", "-inf");
-    ScopedTemporaryDir  backup_dir("orca_arc_text_bad");
-    ScopedTemporaryFile file(".3mf");
-    Model               source;
-    ModelObject        *object = source.add_object();
-    object->add_instance();
-    ModelVolume      *volume = object->add_volume(make_cube(1., 1., 1.));
-    TextConfiguration text;
-    text.style.prop.arc_radius = 12.5f;
-    volume->text_configuration = text;
-    volume->emboss_shape       = EmbossShape{};
-    store_project(source, file.string(), SaveStrategy::Zip64 | SaveStrategy::Silence);
-    REQUIRE(replace_in_3mf_entry(file.string(), "model_settings.config", "arc_radius=\"12.5\"", "arc_radius=\"" + bad + "\""));
-
-    Model restored;
-    REQUIRE(load_project(file.string(), restored, backup_dir));
-    REQUIRE(restored.objects.size() == 1);
-    REQUIRE(restored.objects.front()->volumes.size() == 1);
-    const ModelVolume &loaded = *restored.objects.front()->volumes.front();
-    REQUIRE(loaded.text_configuration.has_value());
-    CHECK_FALSE(loaded.text_configuration->style.prop.arc_radius.has_value());
 }
 
 TEST_CASE("Plate JSON preserves first-layer print bounds and reads older metadata", "[3mf][PlateBBox]")

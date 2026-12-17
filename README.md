@@ -6,7 +6,7 @@ The native `orca-engine` executable validates or slices one plate per invocation
 
 ## Run the service
 
-Build from the repository root. A clean image build compiles the pinned C++ dependencies, including Open CASCADE, CGAL and OpenCV. Allow time and memory for that first build. Reduce `JOBS` on smaller hosts.
+Build from the repository root. A clean image build compiles the pinned C++ dependencies, including Open CASCADE and CGAL. Allow time and memory for that first build. Reduce `JOBS` on smaller hosts.
 
 ```sh
 docker build --build-arg JOBS=4 -t orca-engine .
@@ -83,9 +83,9 @@ The Linux build needs a C++17 toolchain, CMake, Ninja, Git, Perl, pkg-config, Au
 
 ```sh
 export CMAKE_BUILD_PARALLEL_LEVEL=4
-cmake -G Ninja -S deps -B deps/build -DCMAKE_BUILD_TYPE=Release -DSLIC3R_CAD=OFF
+cmake -G Ninja -S deps -B deps/build -DCMAKE_BUILD_TYPE=Release
 cmake --build deps/build --parallel 1
-cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DSLIC3R_CAD=OFF -DBUILD_TESTS=ON
+cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON
 cmake --build build --config Release --target orca-engine
 
 build/src/orca-engine validate --profiles resources/profiles --input tests/data/20mm_cube.obj

@@ -20,7 +20,7 @@
 #include "PerimeterGenerator.hpp"
 #include "PrintBase.hpp"
 #include "PrintConfig.hpp"
-#include "SLA/IndexedMesh.hpp"
+#include "IndexedMesh.hpp"
 #include "Support/SupportMaterial.hpp"
 #include "Support/SupportCommon.hpp"
 #include "Support/SupportSpotsGenerator.hpp"
@@ -916,7 +916,7 @@ void PrintObject::contour_z()
     trans.set_offset(Vec3d(-unscale<double>(center_offset.x()), -unscale<double>(center_offset.y()), 0));
     mesh.transform(trans.get_matrix());
 
-    sla::IndexedMesh imesh(mesh);
+    IndexedMesh imesh(mesh);
     imesh.ground_level_offset(-z);
 
     std::mutex mtx;

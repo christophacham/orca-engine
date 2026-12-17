@@ -1,9 +1,5 @@
 get_filename_component(_TEST_NAME ${CMAKE_CURRENT_LIST_DIR} NAME)
 
-# Observe the geometry backend's actual CGAL layout without duplicating its flags.
-# This source is only added when the test suite is enabled.
-target_sources(libslic3r_cgal PRIVATE texture_import_cgal.cpp)
-
 add_executable(${_TEST_NAME}_tests
     ${_TEST_NAME}_tests.cpp
     test_3mf.cpp
@@ -28,12 +24,9 @@ add_executable(${_TEST_NAME}_tests
     test_calib.cpp
     test_clipper_offset.cpp
     test_clipper_utils.cpp
-    test_cut_connectors.cpp
-    test_cut.cpp
     test_config.cpp
     test_config_variant_expansion.cpp
     test_locales_utils.cpp
-    test_drc.cpp
     test_gcodereader.cpp
     test_toolordering_nozzle_group.cpp
     test_parallel_for_first_error.cpp
@@ -50,7 +43,6 @@ add_executable(${_TEST_NAME}_tests
     test_preset_options.cpp
     test_edge_grid.cpp
     test_elephant_foot_compensation.cpp
-    test_emboss.cpp
     test_expolygon.cpp
     test_exclusion_volumes.cpp
     test_fill_corner_smoothing.cpp
@@ -58,12 +50,12 @@ add_executable(${_TEST_NAME}_tests
     test_fill_plane_path.cpp
     test_adaptive_infill_field.cpp
     test_geometry.cpp
-    test_measure.cpp
     test_kdtree.cpp
     test_lightning.cpp
     test_imex_arrange.cpp
     test_imex_helpers.cpp
     test_imex_zones.cpp
+    test_md5.cpp
     test_multimaterial_segmentation.cpp
     test_placeholder_parser.cpp
     test_png_read_write.cpp
@@ -76,13 +68,9 @@ add_executable(${_TEST_NAME}_tests
     test_painted_modifier.cpp
     test_step.cpp
     test_stl.cpp
-    test_triangle_mesh_deal.cpp
     test_triangle_selector.cpp
-    test_meshboolean.cpp
-    test_mesh_repair.cpp
     test_trianglemesh_slicer.cpp
     test_marchingsquares.cpp
-    test_lay_on_face.cpp
     test_model.cpp
     test_utils.cpp
     test_miniz_extension.cpp
@@ -97,34 +85,13 @@ add_executable(${_TEST_NAME}_tests
     test_ordering_strategies.cpp
     test_parameter_utils.cpp
     test_shortest_path.cpp
-    # test_png_io.cpp
     test_indexed_triangle_set.cpp
     test_connected_bodies.cpp
-    test_texture_displacement.cpp
-    test_texture_import.cpp
     test_instance_lock.cpp
     ../libnest2d/printer_parts.cpp
     )
 
-if (SLIC3R_CAD)
-    target_sources(${_TEST_NAME}_tests PRIVATE
-        test_caddocument.cpp
-        test_quotes.cpp
-        test_sketchconstraints.cpp
-        test_sketchedit.cpp
-        test_sketchprofile.cpp
-        test_sketchimport.cpp
-        test_sketchinference.cpp
-        test_slvs_constraints.cpp)
-endif ()
-
-if (TARGET OpenVDB::openvdb)
-    target_sources(${_TEST_NAME}_tests PRIVATE test_hollowing.cpp)
-endif()
-
-# libslic3r links Draco privately; test_drc.cpp encodes its own fixtures.
-find_package(Draco REQUIRED)
-target_link_libraries(${_TEST_NAME}_tests test_common libslic3r draco::draco Catch2::Catch2WithMain)
+target_link_libraries(${_TEST_NAME}_tests test_common libslic3r Catch2::Catch2WithMain)
 target_include_directories(${_TEST_NAME}_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 if (SLIC3R_PCH AND NOT SLIC3R_SYNTAXONLY)
     add_precompiled_header(${_TEST_NAME}_tests ${CMAKE_SOURCE_DIR}/src/libslic3r/pchheader.hpp FORCEINCLUDE)

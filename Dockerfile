@@ -8,14 +8,14 @@ COPY cmake/ cmake/
 COPY deps/ deps/
 ARG JOBS=4
 ENV CMAKE_BUILD_PARALLEL_LEVEL=${JOBS}
-RUN cmake -G Ninja -S deps -B deps/build -DCMAKE_BUILD_TYPE=Release -DSLIC3R_CAD=OFF \
+RUN cmake -G Ninja -S deps -B deps/build -DCMAKE_BUILD_TYPE=Release \
     && cmake --build deps/build --parallel 1
 
 FROM dependencies AS build
 COPY CMakeLists.txt version.inc LICENSE.txt ./
 COPY deps_src/ deps_src/
 COPY src/ src/
-RUN cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DSLIC3R_CAD=OFF \
+RUN cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release \
     && cmake --build build --target orca-engine && strip build/src/orca-engine
 
 FROM docker.io/library/python:3.13-slim-trixie AS runtime
