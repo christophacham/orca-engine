@@ -22,11 +22,18 @@
 #include "Utils.hpp" // for next_highest_power_of_2()
 #include "libslic3r.h"
 
-// Definition of the ray intersection hit structure.
-#include <igl/Hit.h>
-
 namespace Slic3r {
 namespace AABBTreeIndirect {
+
+// Ray-triangle intersection hit record (replaces igl::Hit from libigl).
+template<typename Scalar = float>
+struct Hit {
+    int    id  = -1; // primitive id
+    int    gid = -1; // geometry id
+    Scalar u   = Scalar(0);
+    Scalar v   = Scalar(0);
+    Scalar t   = Scalar(0);
+};
 
 // Static balanced AABB tree for raycasting and closest triangle search.
 // The balanced tree is built over a single large std::vector of nodes, where the children of nodes
@@ -263,7 +270,7 @@ namespace detail {
 
     template<typename VertexType, typename IndexedFaceType, typename TreeType, typename VectorType>
     struct RayIntersectorHits : RayIntersector<VertexType, IndexedFaceType, TreeType, VectorType> {
-		std::vector<igl::Hit<float> >				 hits;
+		std::vector<Hit<float> >				 hits;
 	};
 
 	//FIXME implement SSE for float AABB trees with float ray queries.
@@ -426,7 +433,7 @@ namespace detail {
 	// The depth-first, left to right search for the first hit, the nearest hit found so far bounding the ray
 	// interval tested against the boxes. Iterative, with the ray direction signs resolved at compile time.
 	template<bool NegX, bool NegY, bool NegZ, typename RayIntersectorType>
-	static inline bool intersect_ray_first_hit_signs(const RayIntersectorType &ray_intersector, igl::Hit<float> &hit)
+	static inline bool intersect_ray_first_hit_signs(const RayIntersectorType &ray_intersector, Hit<float> &hit)
 	{
         using Scalar = typename RayIntersectorType::VectorType::Scalar;
         const auto &nodes = ray_intersector.tree.nodes();
@@ -451,7 +458,7 @@ namespace detail {
                         ray_intersector.vertices[face(0)], ray_intersector.vertices[face(1)], ray_intersector.vertices[face(2)],
                         t, u, v, ray_intersector.eps)
                     && t > 0. && (float(t) < min_t || node_idx == 0)) {
-                    hit   = igl::Hit<float> { int(node.idx), -1, float(u), float(v), float(t) };
+                    hit   = Hit<float> { int(node.idx), -1, float(u), float(v), float(t) };
                     min_t = hit.t;
                     found = true;
                 }
@@ -466,7 +473,7 @@ namespace detail {
 	}
 
 	template<typename RayIntersectorType>
-	static inline bool intersect_ray_first_hit_dispatch(const RayIntersectorType &ray_intersector, igl::Hit<float> &hit)
+	static inline bool intersect_ray_first_hit_dispatch(const RayIntersectorType &ray_intersector, Hit<float> &hit)
 	{
         const auto &inv_dir = ray_intersector.invdir;
         switch (int(inv_dir.x() < 0) | (int(inv_dir.y() < 0) << 1) | (int(inv_dir.z() < 0) << 2)) {
@@ -501,7 +508,7 @@ namespace detail {
 		    		ray_intersector.vertices[face(0)], ray_intersector.vertices[face(1)], ray_intersector.vertices[face(2)], 
                     t, u, v, ray_intersector.eps)
 		    	&& t > 0.) {
-                ray_intersector.hits.emplace_back(igl::Hit<float>{ int(node.idx), -1, float(u), float(v), float(t) });
+                ray_intersector.hits.emplace_back(Hit<float>{ int(node.idx), -1, float(u), float(v), float(t) });
 			}
 	  	} else {
 			// Left / right child node index.
@@ -774,7 +781,7 @@ inline bool intersect_ray_first_hit(
 	// Direction of the ray.
 	const VectorType 					&dir,
 	// First intersection of the ray with the indexed triangle set.
-	igl::Hit<float> 					&hit,
+	Hit<float> 					&hit,
 	// Epsilon for the ray-triangle intersection, it should be proportional to an average triangle edge length.
 	const double 						 eps = 0.000001)
 {
@@ -804,7 +811,7 @@ inline bool intersect_ray_all_hits(
 	// Direction of the ray.
 	const VectorType 					&dir,
 	// All intersections of the ray with the indexed triangle set, sorted by parameter t.
-	std::vector<igl::Hit<float> > 				&hits,
+	std::vector<Hit<float> > 				&hits,
 	// Epsilon for the ray-triangle intersection, it should be proportional to an average triangle edge length.
 	const double 						 eps = 0.000001)
 {

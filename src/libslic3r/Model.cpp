@@ -15,13 +15,9 @@
 #include "Point.hpp"
 #include "Utils.hpp"
 #include "Polygon.hpp"
-#include "SLA/SupportPoint.hpp"
-#include "TextureDisplacement.hpp"
 #include "libslic3r.h"
 #include "AABBTreeIndirect.hpp"
 #include "BuildVolume.hpp"
-#include "TexturePainting.hpp"
-#include "Format/AssimpImport.hpp"
 #include "ClipperUtils.hpp"
 #include "Exception.hpp"
 #include "ModelArrange.hpp"
@@ -32,12 +28,9 @@
 #include "TriangleSelector.hpp"
 #include "MaterialType.hpp"
 #include "Tesselate.hpp"
-#include "MeshRepair.hpp"
 
 #include "Format/AMF.hpp"
-#include "Format/svg.hpp"
 #include "Format/bbs_3mf.hpp"
-#include "Format/DRC.hpp"
 // BBS
 #include "FaceDetector.hpp"
 
@@ -87,17 +80,11 @@
 #include "GCodeWriter.hpp"
 
 // BBS: for segment
-#include "MeshBoolean.hpp"
 #include "Format/3mf.hpp"
 
 // Transtltion
 #include "I18N.hpp"
 #include "ExPolygon.hpp"
-
-// ModelIO support
-#ifdef __APPLE__
-#include "Format/ModelIO.hpp"
-#endif
 
 #define _L(s) Slic3r::I18N::translate(s)
 
@@ -157,9 +144,6 @@ Model& Model::assign_copy(const Model &rhs)
     this->mk_version = rhs.mk_version;
     this->md_name = rhs.md_name;
     this->md_value = rhs.md_value;
-    this->texture_mesh = rhs.texture_mesh;
-
-    this->cad_recipe = rhs.cad_recipe;
 
     return *this;
 }
@@ -195,7 +179,6 @@ Model& Model::assign_copy(Model &&rhs)
     this->mk_version = rhs.mk_version;
     this->md_name = rhs.md_name;
     this->md_value = rhs.md_value;
-    this->texture_mesh = std::move(rhs.texture_mesh);
     this->backup_path = std::move(rhs.backup_path);
     this->object_backup_id_map = std::move(rhs.object_backup_id_map);
     this->next_object_backup_id = rhs.next_object_backup_id;
@@ -205,7 +188,6 @@ Model& Model::assign_copy(Model &&rhs)
     rhs.model_info.reset();
     this->profile_info = rhs.profile_info;
     rhs.profile_info.reset();
-    this->cad_recipe = std::move(rhs.cad_recipe);
     return *this;
 }
 
@@ -301,27 +283,6 @@ _finished:
 // BBS: add part plate related logic
 // BBS: backup & restore
 // Loading model from a file, it may be a simple geometry file as STL or OBJ, however it may be a project file as well.
-// Build a plain geometry ModelObject from a textured mesh. The texture itself is carried
-// separately on Model::texture_mesh and consumed by the texture import dialog.
-static void add_textured_mesh_to_model(Model& model, const TexturedMesh& tex_mesh, const std::string& input_file)
-{
-    std::string object_name = boost::filesystem::path(input_file).filename().string();
-
-    indexed_triangle_set its;
-    its.vertices.resize(tex_mesh.vertices.size());
-    for (size_t i = 0; i < tex_mesh.vertices.size(); ++i)
-        its.vertices[i] = Vec3f(tex_mesh.vertices[i][0], tex_mesh.vertices[i][1], tex_mesh.vertices[i][2]);
-    its.indices.resize(tex_mesh.indices.size());
-    for (size_t i = 0; i < tex_mesh.indices.size(); ++i)
-        its.indices[i] = Vec3i32(tex_mesh.indices[i][0], tex_mesh.indices[i][1], tex_mesh.indices[i][2]);
-
-    its_merge_vertices(its);
-    its_remove_degenerate_faces(its);
-    its_compactify_vertices(its);
-
-    model.add_object(object_name.c_str(), input_file.c_str(), TriangleMesh(std::move(its)));
-}
-
 Model Model::read_from_file(const std::string&                                  input_file,
                             DynamicPrintConfig*                                 config,
                             ConfigSubstitutionContext*                          config_substitutions,
@@ -362,112 +323,11 @@ Model Model::read_from_file(const std::string&                                  
     else if (boost::algorithm::iends_with(input_file, ".oltp"))
         result = load_stl(input_file.c_str(), &model, nullptr, stlFn,256);
     else if (boost::algorithm::iends_with(input_file, ".obj")) {
-        ObjInfo                 obj_info;
-        ObjParser::MtlData      mtl_data;
-        result = load_obj(input_file.c_str(), &model, obj_info, message, nullptr, &mtl_data);
-        // Keep the model's own UV channel on the volume, whatever the colour import then does with
-        // the mesh: it is what TextureProjectionMethod::ModelUV maps a texture-displacement layer
-        // through, so a model that arrives with a UV layout is textured on that layout instead of on
-        // a fresh unwrap. load_obj() fills obj_info.uvs per face of the mesh it built, in the same
-        // order (and only when every face named a known material, hence the size check). V is flipped
-        // on the way in, to the convention DecodedHeightTexture samples in - the same flip
-        // obj_to_textured_mesh() does for the colour importer.
-        if (result && !obj_info.uvs.empty() && !model.objects.empty() && !model.objects.back()->volumes.empty()) {
-            ModelVolume                &volume = *model.objects.back()->volumes[0];
-            const indexed_triangle_set &its    = volume.mesh().its;
-            if (obj_info.uvs.size() == its.indices.size()) {
-                volume.texture_uv.resize(its.indices.size() * 3);
-                for (size_t fi = 0; fi < obj_info.uvs.size(); ++fi)
-                    for (int k = 0; k < 3; ++k)
-                        volume.texture_uv[fi * 3 + size_t(k)] =
-                            Vec2f(obj_info.uvs[fi][size_t(k)].x(), 1.f - obj_info.uvs[fi][size_t(k)].y());
-            }
-        }
-        if (result && obj_info.has_uv_png && !obj_info.uvs.empty() && !model.objects.empty()) {
-            // Textured OBJ: hand the mesh + materials to the texture-to-color importer
-            // instead of the flat per-face colour dialog.
-            auto tex_mesh = std::make_shared<TexturedMesh>();
-            std::string obj_dir = boost::filesystem::path(input_file).parent_path().string();
-            if (obj_to_textured_mesh(obj_info,
-                    model.objects.back()->volumes[0]->mesh().its,
-                    mtl_data, obj_dir, *tex_mesh)) {
-                model.texture_mesh = tex_mesh;
-            }
-        }
-        else if (result && !model.objects.empty() && !model.objects.back()->volumes.empty()) {
-            // Vertex-colour and MTL face-colour OBJs also go through the texture-to-color
-            // importer (as precomputed per-face colors) instead of the flat
-            // per-face colour dialog, matching the uv_png branch above.
-            auto build_tex_mesh_geometry = [&]() {
-                auto tex_mesh = std::make_shared<TexturedMesh>();
-                const auto& its = model.objects.back()->volumes[0]->mesh().its;
-                tex_mesh->vertices.resize(its.vertices.size());
-                for (size_t i = 0; i < its.vertices.size(); ++i)
-                    tex_mesh->vertices[i] = {its.vertices[i].x(), its.vertices[i].y(), its.vertices[i].z()};
-                tex_mesh->indices.resize(its.indices.size());
-                for (size_t i = 0; i < its.indices.size(); ++i)
-                    tex_mesh->indices[i] = {its.indices[i][0], its.indices[i][1], its.indices[i][2]};
-                return tex_mesh;
-            };
-            if (obj_info.vertex_colors.size() > 0) {
-                auto tex_mesh = build_tex_mesh_geometry();
-                const auto& its = model.objects.back()->volumes[0]->mesh().its;
-                tex_mesh->precomputed_face_colors.resize(its.indices.size());
-                for (size_t i = 0; i < its.indices.size(); ++i) {
-                    const auto& f = its.indices[i];
-                    auto avg = [&](int ch) -> std::size_t {
-                        float v = (obj_info.vertex_colors[f[0]][ch]
-                                 + obj_info.vertex_colors[f[1]][ch]
-                                 + obj_info.vertex_colors[f[2]][ch]) / 3.0f * 255.0f;
-                        return (std::size_t) std::clamp(v, 0.0f, 255.0f);
-                    };
-                    tex_mesh->precomputed_face_colors[i] = {avg(0), avg(1), avg(2)};
-                }
-                tex_mesh->precomputed_vertex_colors = obj_info.vertex_colors;
-                model.texture_mesh = tex_mesh;
-            } else if (obj_info.face_colors.size() > 0 && obj_info.has_uv_png == false) {
-                auto tex_mesh = build_tex_mesh_geometry();
-                const size_t nf = tex_mesh->indices.size();
-                tex_mesh->precomputed_face_colors.resize(nf);
-                for (size_t i = 0; i < nf; ++i) {
-                    if (i < obj_info.face_colors.size()) {
-                        const auto& c = obj_info.face_colors[i];
-                        tex_mesh->precomputed_face_colors[i] = {
-                            (std::size_t) std::clamp(c[0] * 255.0f, 0.0f, 255.0f),
-                            (std::size_t) std::clamp(c[1] * 255.0f, 0.0f, 255.0f),
-                            (std::size_t) std::clamp(c[2] * 255.0f, 0.0f, 255.0f)
-                        };
-                    } else {
-                        tex_mesh->precomputed_face_colors[i] = {128, 128, 128};
-                    }
-                }
-                model.texture_mesh = tex_mesh;
-            }
-        }
+        ObjInfo obj_info;
+        result = load_obj(input_file.c_str(), &model, obj_info, message);
     }
-    else if (boost::algorithm::iends_with(input_file, ".glb") ||
-             boost::algorithm::iends_with(input_file, ".gltf") ||
-             boost::algorithm::iends_with(input_file, ".fbx")) {
-        // These formats can carry material/texture data, so they go through the textured
-        // import path: the geometry becomes a normal object and the texture is handed to the
-        // texture-to-color dialog via Model::texture_mesh.
-        auto tex_mesh = std::make_shared<TexturedMesh>();
-        result = load_assimp_textured_model(input_file, *tex_mesh, &message);
-        if (result) {
-            model.texture_mesh = tex_mesh;
-            add_textured_mesh_to_model(model, *tex_mesh, input_file);
-        } else if (!message.empty()) {
-            BOOST_LOG_TRIVIAL(error) << "Assimp: failed to load model: " << message
-                                     << ", path=" << input_file;
-            message = _L("The file format is incompatible and cannot be parsed.");
-        }
-    }
-    else if (boost::algorithm::iends_with(input_file, ".svg"))
-        result = load_svg(input_file.c_str(), &model, message);
     //BBS: remove the old .amf.xml files
     //else if (boost::algorithm::iends_with(input_file, ".amf") || boost::algorithm::iends_with(input_file, ".amf.xml"))
-    else if (boost::algorithm::iends_with(input_file, ".drc"))
-        result = load_drc(input_file.c_str(), &model);
     else if (boost::algorithm::iends_with(input_file, ".amf"))
         //BBS: is_xxx is used for is_inches when load amf
         result = load_amf(input_file.c_str(), config, config_substitutions, &model, is_xxx, options);
@@ -477,20 +337,8 @@ Model Model::read_from_file(const std::string&                                  
         //FIXME options & LoadStrategy::CheckVersion ?
         //BBS: is_xxx is used for is_bbs_3mf when load 3mf
         result = load_bbs_3mf(input_file.c_str(), config, config_substitutions, &model, plate_data, project_presets, is_xxx, nullptr, file_version, proFn, options, project, plate_id);
-#ifdef __APPLE__
-    else if (boost::algorithm::iends_with(input_file, ".usd") || boost::algorithm::iends_with(input_file, ".usda") ||
-             boost::algorithm::iends_with(input_file, ".usdc") || boost::algorithm::iends_with(input_file, ".usdz") ||
-             boost::algorithm::iends_with(input_file, ".abc") || boost::algorithm::iends_with(input_file, ".ply")) {
-        std::string temp_stl = make_temp_stl_with_modelio(input_file);
-        if (temp_stl.empty()) {
-            throw Slic3r::RuntimeError(_L("Failed to convert asset to STL via ModelIO."));
-        }
-        result = load_stl(temp_stl.c_str(), &model);
-        delete_temp_file(temp_stl);
-    }
-#endif
     else
-        throw Slic3r::RuntimeError(_L("Unknown file format: input file must have .stl, .obj, or .amf(.xml) extension."));
+        throw Slic3r::RuntimeError(_L("Unknown file format: input file must have .stl, .obj, .3mf, or .amf extension."));
 
     if (is_cb_cancel) {
         Model empty_model;
@@ -731,7 +579,6 @@ void Model::clear_objects()
     this->objects.clear();
     object_backup_id_map.clear();
     next_object_backup_id = 1;
-    texture_mesh.reset();
 }
 
 // BBS: backup, reuse objects
@@ -1110,21 +957,8 @@ bool Model::looks_like_imperial_units() const
         return false;
 
     for (ModelObject* obj : this->objects)
-        if (obj->get_object_stl_stats().volume < volume_threshold_inches) {
-            if (!obj->is_cut())
-                return true;
-            bool all_cut_parts_look_like_imperial_units = true;
-            for (ModelObject* obj_other : this->objects) {
-                if (obj_other == obj)
-                    continue;
-                if (obj_other->cut_id.is_equal(obj->cut_id) && obj_other->get_object_stl_stats().volume >= volume_threshold_inches) {
-                    all_cut_parts_look_like_imperial_units = false;
-                    break;
-                }
-            }
-            if (all_cut_parts_look_like_imperial_units)
-                return true;
-        }
+        if (obj->get_object_stl_stats().volume < volume_threshold_inches)
+            return true;
 
     return false;
 }
@@ -1388,9 +1222,6 @@ ModelObject& ModelObject::assign_copy(const ModelObject &rhs)
     // Copies the config's ID
     this->config                      = rhs.config;
     assert(this->config.id() == rhs.config.id());
-    this->sla_support_points          = rhs.sla_support_points;
-    this->sla_points_status           = rhs.sla_points_status;
-    this->sla_drain_holes             = rhs.sla_drain_holes;
     this->brim_points                 = rhs.brim_points;
     this->layer_config_ranges         = rhs.layer_config_ranges;
     this->layer_height_profile        = rhs.layer_height_profile;
@@ -1398,7 +1229,6 @@ ModelObject& ModelObject::assign_copy(const ModelObject &rhs)
     this->auto_drop                   = rhs.auto_drop;
     this->imported_parts_hidden       = rhs.imported_parts_hidden;
     this->origin_translation          = rhs.origin_translation;
-    this->cut_id.copy(rhs.cut_id);
     this->copy_transformation_caches(rhs);
 
     this->clear_volumes();
@@ -1430,9 +1260,6 @@ ModelObject& ModelObject::assign_copy(ModelObject &&rhs)
     // Moves the config's ID
     this->config                      = std::move(rhs.config);
     assert(this->config.id() == rhs.config.id());
-    this->sla_support_points          = std::move(rhs.sla_support_points);
-    this->sla_points_status           = std::move(rhs.sla_points_status);
-    this->sla_drain_holes             = std::move(rhs.sla_drain_holes);
     this->brim_points                 = std::move(rhs.brim_points);
     this->layer_config_ranges         = std::move(rhs.layer_config_ranges);
     this->layer_height_profile        = std::move(rhs.layer_height_profile);
@@ -1484,28 +1311,6 @@ void ModelObject::assign_new_unique_ids_recursive()
 // BBS: production extension
 int ModelObject::get_backup_id() const { return m_model ? get_model()->get_object_backup_id(*this) : -1; }
 
-// BBS: Boolean Operations impl. - MusangKing
-bool ModelObject::make_boolean(ModelObject *cut_object, const std::string &boolean_opts)
-{
-    // merge meshes into single volume instead of multi-parts object
-    if (this->volumes.size() != 1) {
-        // we can't merge meshes if there's not just one volume
-        return false;
-    }
-    std::vector<TriangleMesh> new_meshes;
-
-    const TriangleMesh &cut_mesh = cut_object->mesh();
-    MeshBoolean::mcut::make_boolean(this->mesh(), cut_mesh, new_meshes, boolean_opts);
-
-    this->clear_volumes();
-    int i = 1;
-    for (TriangleMesh &mesh : new_meshes) {
-        ModelVolume *vol = this->add_volume(mesh);
-        vol->name        = this->name + "_" + std::to_string(i++);
-    }
-    return true;
-}
-
 ModelVolume *ModelObject::add_volume(const TriangleMesh &mesh, bool modify_to_center_geometry)
 {
     // Newly added parts must remain visible even on a single-object import.
@@ -1541,8 +1346,6 @@ ModelVolume* ModelObject::add_volume(const ModelVolume &other, ModelVolumeType t
     ModelVolume* v = new ModelVolume(this, other);
     if (type != ModelVolumeType::INVALID && v->type() != type)
         v->set_type(type);
-
-    v->cut_info = other.cut_info;
 
     this->volumes.push_back(v);
 	// The volume should already be centered at this point of time when copying shared pointers of the triangle mesh and convex hull.
@@ -1699,7 +1502,7 @@ bool ModelObject::has_individual_part_settings() const
     // Copying objects gives them filament 1, and merging copies it to their parts.
     const int object_extruder = this->config.has("extruder") && this->config.extruder() > 0 ? this->config.extruder() : 1;
     const bool part_settings = std::any_of(this->volumes.cbegin(), this->volumes.cend(), [object_extruder](const ModelVolume *mv) {
-        if (!mv->is_model_part() || !mv->texture_displacement_layers.empty())
+        if (!mv->is_model_part())
             return true;
         const size_t keys = mv->config.size();
         const bool same_filament = keys == 1 && mv->config.has("extruder") &&
@@ -2224,9 +2027,6 @@ void ModelObject::convert_units(ModelObjectPtrs& new_objects, ConversionType con
                  conv_type == ConversionType::CONV_FROM_METER  ? 1000.f : conv_type == ConversionType::CONV_TO_METER ? 0.001f         : 1.f;
 
     new_object->set_model(nullptr);
-    new_object->sla_support_points.clear();
-    new_object->sla_drain_holes.clear();
-    new_object->sla_points_status = sla::PointsStatus::NoPoints;
     new_object->brim_points.clear();
     new_object->clear_volumes();
     new_object->input_file.clear();
@@ -2321,41 +2121,6 @@ size_t ModelObject::parts_count() const
     return num;
 }
 
-bool ModelObject::has_connectors() const
-{
-    assert(is_cut());
-    for (const ModelVolume *v : this->volumes)
-        if (v->cut_info.is_connector) return true;
-
-    return false;
-}
-
-void ModelObject::invalidate_cut()
-{
-    this->cut_id.invalidate();
-    for (ModelVolume *volume : this->volumes)
-        volume->invalidate_cut_info();
-}
-
-void ModelObject::delete_connectors()
-{
-    for (int id = int(this->volumes.size()) - 1; id >= 0; id--) {
-        if (volumes[id]->is_cut_connector())
-            this->delete_volume(size_t(id));
-    }
-}
-
-void ModelObject::clone_for_cut(ModelObject **obj)
-{
-    (*obj) = ModelObject::new_clone(*this);
-    (*obj)->set_model(this->get_model());
-    (*obj)->sla_support_points.clear();
-    (*obj)->sla_drain_holes.clear();
-    (*obj)->sla_points_status = sla::PointsStatus::NoPoints;
-    (*obj)->clear_volumes();
-    (*obj)->input_file.clear();
-}
-
 bool ModelVolume::is_the_only_one_part() const 
 {
     if (m_type != ModelVolumeType::MODEL_PART)
@@ -2382,15 +2147,6 @@ void ModelVolume::reset_extra_facets()
     this->mmu_segmentation_facets.reset();
     this->fuzzy_skin_facets.reset();
     this->painted_modifier_facets.reset();
-    // Texture-displacement paint data has no remap-across-topology-change support yet (see
-    // build_texture_displacement()'s documented limitation), so it must be dropped here rather
-    // than left referring to a mesh that no longer matches it.
-    for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
-        this->texture_displacement_facet(i).reset();
-    // Same reasoning for the model's own UV channel: it is indexed by triangle, so against a mesh
-    // this no longer matches it would map the texture by another mesh's triangle numbering. A caller
-    // that can carry it across - see transfer_uv_channel() - puts it back after this.
-    this->reset_texture_uv();
 }
 
 std::optional<TriangleSelector::SavedPainting> ModelVolume::save_painting() const
@@ -2485,10 +2241,6 @@ void ModelObject::split(ModelObjectPtrs* new_objects, const bool remap_paint)
         ModelVolume* volume = this->volumes[volume_idx];
         if (volume->type() != ModelVolumeType::MODEL_PART)
             continue;
-
-        // splited volume should not be text object 
-        if (volume->text_configuration.has_value())
-            volume->text_configuration.reset();
 
         if (!is_multi_volume_object) {
             if (remap_paint) {
@@ -2660,14 +2412,10 @@ ModelObjectPtrs ModelObject::merge_volumes(std::vector<int>& vol_indeces)
 
     ModelObject* upper = ModelObject::new_clone(*this);
     upper->set_model(nullptr);
-    upper->sla_support_points.clear();
-    upper->sla_drain_holes.clear();
-    upper->sla_points_status = sla::PointsStatus::NoPoints;
     upper->brim_points.clear();
     upper->clear_volumes();
     upper->input_file.clear();
 
-#if 1
     TriangleMesh mesh;
     for (int i : vol_indeces) {
         auto volume = volumes[i];
@@ -2680,15 +2428,6 @@ ModelObjectPtrs ModelObject::merge_volumes(std::vector<int>& vol_indeces)
             mesh.merge(mesh_);
         }
     }
-#else
-    std::vector<TriangleMesh> meshes;
-    for (int i : vol_indeces) {
-        auto volume = volumes[i];
-        if (!volume->mesh().empty())
-            meshes.emplace_back(volume->mesh());
-    }
-    TriangleMesh mesh = MeshBoolean::cgal::merge(meshes);
-#endif
 
     ModelVolume* vol = upper->add_volume(mesh);
     for (int i = 0; i < volumes.size();i++) {
@@ -3255,10 +2994,6 @@ size_t ModelVolume::split(unsigned int max_extruders, bool remap_paint)
     if (meshes.size() <= 1)
         return 1;
 
-    // splited volume should not be text object
-    if (text_configuration.has_value())
-        text_configuration.reset();
-
     // Parts without a convex hull enclose no volume; drop them here, as deleting volumes later could delete this one.
     std::vector<std::unique_ptr<ModelVolume>> parts;
     for (TriangleMesh &mesh : meshes)
@@ -3313,26 +3048,6 @@ size_t ModelVolume::split(unsigned int max_extruders, bool remap_paint)
     return idx;
 }
 
-bool ModelVolume::repair(bool keep_painting, MeshRepairStats *stats_out, std::string *error, const std::function<void(int)> &progress)
-{
-    TriangleMesh    mesh = this->mesh();
-    MeshRepairStats stats;
-    const bool      ok = repair_mesh(mesh, &stats, error, progress);
-    if (stats_out)
-        *stats_out = stats;
-    if (!ok || !stats.modified)
-        return ok;
-
-    const std::optional<TriangleSelector::SavedPainting> saved_painting = keep_painting ? save_painting() : std::nullopt;
-    this->set_mesh(std::move(mesh));
-    this->calculate_convex_hull();
-    this->invalidate_convex_hull_2d();
-    // Assign a new unique ID, so that a new GLVolume will be generated.
-    this->set_new_unique_id();
-    this->restore_painting(saved_painting);
-    return true;
-}
-
 void ModelVolume::translate(const Vec3d& displacement)
 {
     set_offset(get_offset() + displacement);
@@ -3365,11 +3080,6 @@ void ModelVolume::assign_new_unique_ids_recursive()
     mmu_segmentation_facets.set_new_unique_id();
     fuzzy_skin_facets.set_new_unique_id();
     painted_modifier_facets.set_new_unique_id();
-    // As set_new_unique_id() already does: the undo/redo stack stores FacetsAnnotation contents keyed
-    // by ObjectID, so a clone left sharing these ids with its source can be handed the source's mask
-    // on an undo - after which a paint mask and the mesh it was recorded against no longer match.
-    for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
-        texture_displacement_facet(i).set_new_unique_id();
 }
 
 void ModelVolume::rotate(double angle, Axis axis)

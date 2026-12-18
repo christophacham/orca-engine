@@ -12,16 +12,11 @@
 #include "AppConfig.hpp"
 #include "PrintConfig.hpp"
 #include "Slicing.hpp"
-#include "SLA/SupportPoint.hpp"
-#include "SLA/Hollowing.hpp"
 #include "BrimEarsPoint.hpp"
 #include "TriangleMesh.hpp"
 #include "CustomGCode.hpp"
 #include "calib.hpp"
-#include "TextConfiguration.hpp"
-#include "EmbossShape.hpp"
 #include "TriangleSelector.hpp"
-#include "TextureDisplacement.hpp"
 
 //BBS: add bbs 3mf
 #include "Format/bbs_3mf.hpp"
@@ -57,7 +52,6 @@ namespace cereal {
 
 namespace Slic3r {
 
-struct TexturedMesh;
 enum class ConversionType;
 
 class BuildVolume;
@@ -68,14 +62,12 @@ class ModelObject;
 class ModelVolume;
 class ModelWipeTower;
 class Print;
-class SLAPrint;
 class TriangleSelector;
 //BBS: add Preset
 class Preset;
 class BBLProject;
 
 class KeyStore;
-struct MeshRepairStats;
 
 // From Format/STEP.hpp, which pulls in OpenCASCADE; declared here so only STEP code includes it.
 // The typedefs must stay identical to the ones there.
@@ -258,102 +250,6 @@ private:
     friend class ModelObject;
 };
 
-enum class CutMode : int {
-    cutPlanar,
-    cutTongueAndGroove
-};
-
-enum class CutConnectorType : int {
-    Plug
-    , Dowel
-    , Snap
-    , Undef
-};
-
-enum class CutConnectorStyle : int {
-    Prism
-    , Frustum
-    , Undef
-    //,Claw
-};
-
-enum class CutConnectorShape : int {
-    Triangle
-    , Square
-    , Hexagon
-    , Circle
-    , Undef
-    //,D-shape
-};
-struct CutConnectorParas
-{
-    float snap_space_proportion{0.3};
-    float snap_bulge_proportion{0.15};
-};
-
-struct CutConnectorAttributes
-{
-    CutConnectorType    type{ CutConnectorType::Plug };
-    CutConnectorStyle   style{ CutConnectorStyle::Prism };
-    CutConnectorShape   shape{ CutConnectorShape::Circle };
-
-    CutConnectorAttributes() {}
-
-    CutConnectorAttributes(CutConnectorType t, CutConnectorStyle st, CutConnectorShape sh)
-        : type(t), style(st), shape(sh)
-    {}
-
-    CutConnectorAttributes(const CutConnectorAttributes& rhs) :
-        CutConnectorAttributes(rhs.type, rhs.style, rhs.shape) {}
-
-    bool operator==(const CutConnectorAttributes& other) const;
-
-    bool operator!=(const CutConnectorAttributes& other) const { return !(other == (*this)); }
-
-    bool operator<(const CutConnectorAttributes& other) const {
-        return   this->type <  other.type ||
-                (this->type == other.type && this->style <  other.style) ||
-                (this->type == other.type && this->style == other.style && this->shape < other.shape);
-    }
-
-    template<class Archive> inline void serialize(Archive& ar) {
-        ar(type, style, shape);
-    }
-};
-
-struct CutConnector
-{
-    Vec3d pos;
-    Transform3d rotation_m;
-    float radius;
-    float height;
-    float radius_tolerance;// [0.f : 1.f]
-    float height_tolerance;// [0.f : 1.f]
-    float z_angle {0.f};
-    CutConnectorAttributes attribs;
-
-    CutConnector()
-        : pos(Vec3d::Zero()), rotation_m(Transform3d::Identity()), radius(5.f), height(10.f), radius_tolerance(0.f), height_tolerance(0.1f), z_angle(0.f)
-    {}
-
-    CutConnector(Vec3d p, Transform3d rot, float r, float h, float rt, float ht, float za, CutConnectorAttributes attributes)
-        : pos(p), rotation_m(rot), radius(r), height(h), radius_tolerance(rt), height_tolerance(ht), z_angle(za), attribs(attributes)
-    {}
-
-    CutConnector(const CutConnector& rhs) :
-        CutConnector(rhs.pos, rhs.rotation_m, rhs.radius, rhs.height, rhs.radius_tolerance, rhs.height_tolerance, rhs.z_angle, rhs.attribs) {}
-
-    bool operator==(const CutConnector& other) const;
-
-    bool operator!=(const CutConnector& other) const { return !(other == (*this)); }
-
-    template<class Archive> inline void serialize(Archive& ar) {
-        ar(pos, rotation_m, radius, height, radius_tolerance, height_tolerance, z_angle, attribs);
-    }
-};
-
-using CutConnectors = std::vector<CutConnector>;
-
 
 // Declared outside of ModelVolume, so it could be forward declared.
 enum class ModelVolumeType : int {
@@ -413,17 +309,6 @@ public:
     // A stored choice: part settings or painting still show the parts, see hides_imported_parts().
     bool                    imported_parts_hidden { false };
 
-    // This vector holds position of selected support points for SLA. The data are
-    // saved in mesh coordinates to allow using them for several instances.
-    // The format is (x, y, z, point_size, supports_island)
-    sla::SupportPoints      sla_support_points;
-    // To keep track of where the points came from (used for synchronization between
-    // the SLA gizmo and the backend).
-    sla::PointsStatus       sla_points_status = sla::PointsStatus::NoPoints;
-
-    // Holes to be drilled into the object so resin can flow out
-    sla::DrainHoles         sla_drain_holes;
-
     BrimPoints              brim_points;
 
     /* This vector accumulates the total translation applied to the object by the
@@ -434,10 +319,6 @@ public:
 
     // BBS: save for compare with new load volumes
     std::vector<ObjectID>   volume_ids;
-
-    // Connectors to be added into the object before cut and are used to create a solid/negative volumes during a cut perform
-    CutConnectors cut_connectors;
-    CutObjectBase cut_id;
 
     Model*                  get_model() { return m_model; }
     const Model*            get_model() const { return m_model; }
@@ -564,17 +445,9 @@ public:
     size_t materials_count() const;
     size_t facets_count() const;
     size_t parts_count() const;
-    // invalidate cut state for this object and its connectors/volumes
-    void invalidate_cut();
-    // delete volumes which are marked as connector for this object
-    void delete_connectors();
-    void clone_for_cut(ModelObject **obj);
 
     void split(ModelObjectPtrs*new_objects, bool remap_paint);
     void merge();
-
-    // BBS: Boolean opts - Musang King
-    bool make_boolean(ModelObject *cut_object, const std::string &boolean_opts);
 
     ModelObjectPtrs merge_volumes(std::vector<int>& vol_indeces);//BBS
     // Support for non-uniform scaling of instances. If an instance is rotated by angles, which are not multiples of ninety degrees,
@@ -598,8 +471,6 @@ public:
 
     // Detect if object has at least one solid mash
     bool has_solid_mesh() const;
-    bool is_cut() const { return cut_id.id().valid(); }
-    bool has_connectors() const;
 private:
     friend class Model;
     // This constructor assigns new ID to this ModelObject and its config.
@@ -715,7 +586,6 @@ private:
 
     // Called by Print::apply() to set the model pointer after making a copy.
     friend class Print;
-    friend class SLAPrint;
     void        set_model(Model *model) { m_model = model; }
 
     // Undo / Redo through the cereal serialization library
@@ -733,11 +603,10 @@ private:
         Internal::StaticSerializationWrapper<ModelConfigObject const> config_wrapper(config);
         Internal::StaticSerializationWrapper<LayerHeightProfile const> layer_heigth_profile_wrapper(layer_height_profile);
         ar(name, module_name, input_file, instances, volumes, config_wrapper, layer_config_ranges, layer_heigth_profile_wrapper,
-            sla_support_points, sla_points_status, sla_drain_holes, printable, auto_drop, imported_parts_hidden, origin_translation, brim_points,
+            printable, auto_drop, imported_parts_hidden, origin_translation, brim_points,
             m_bounding_box_approx, m_bounding_box_approx_valid, 
             m_bounding_box_exact, m_bounding_box_exact_valid, m_min_max_z_valid,
-            m_raw_bounding_box, m_raw_bounding_box_valid, m_raw_mesh_bounding_box, m_raw_mesh_bounding_box_valid,
-            cut_connectors, cut_id);
+            m_raw_bounding_box, m_raw_bounding_box_valid, m_raw_mesh_bounding_box, m_raw_mesh_bounding_box_valid);
     }
     template<class Archive> void load(Archive& ar) {
         ar(cereal::base_class<ObjectBase>(this));
@@ -746,11 +615,10 @@ private:
         // BBS: add backup, check modify
         SaveObjectGaurd gaurd(*this);
         ar(name, module_name, input_file, instances, volumes, config_wrapper, layer_config_ranges, layer_heigth_profile_wrapper,
-            sla_support_points, sla_points_status, sla_drain_holes, printable, auto_drop, imported_parts_hidden, origin_translation, brim_points,
+            printable, auto_drop, imported_parts_hidden, origin_translation, brim_points,
             m_bounding_box_approx, m_bounding_box_approx_valid, 
             m_bounding_box_exact, m_bounding_box_exact_valid, m_min_max_z_valid,
-            m_raw_bounding_box, m_raw_bounding_box_valid, m_raw_mesh_bounding_box, m_raw_mesh_bounding_box_valid,
-            cut_connectors, cut_id);
+            m_raw_bounding_box, m_raw_bounding_box_valid, m_raw_mesh_bounding_box, m_raw_mesh_bounding_box_valid);
         std::vector<ObjectID> volume_ids2;
         std::transform(volumes.begin(), volumes.end(), std::back_inserter(volume_ids2), std::mem_fn(&ObjectBase::id));
         if (volume_ids != volume_ids2)
@@ -878,42 +746,6 @@ public:
     };
     Source              source;
 
-    // struct used by cut command 
-    // It contains information about connetors
-    struct CutInfo
-    {
-        bool                is_from_upper{ true };
-        bool                is_connector{ false };
-        bool                is_processed{ true };
-        CutConnectorType    connector_type{ CutConnectorType::Plug };
-        float               radius_tolerance{ 0.f };// [0.f : 1.f]
-        float               height_tolerance{ 0.f };// [0.f : 1.f]
-
-        CutInfo() = default;
-        CutInfo(CutConnectorType type, float rad_tolerance, float h_tolerance, bool processed = false) :
-        is_connector(true),
-        is_processed(processed),
-        connector_type(type),
-        radius_tolerance(rad_tolerance),
-        height_tolerance(h_tolerance)
-        {}
-
-        void set_processed() { is_processed = true; }
-        void invalidate()    { is_connector = false; }
-        void reset_from_upper() { is_from_upper = true; }
-
-        template<class Archive> inline void serialize(Archive& ar) {
-            ar(is_connector, is_processed, connector_type, radius_tolerance, height_tolerance);
-        }
-    };
-    CutInfo             cut_info;
-
-    bool                is_from_upper() const    { return cut_info.is_from_upper; }
-    void                reset_from_upper()       { cut_info.reset_from_upper(); }
-
-    bool                is_cut_connector() const { return cut_info.is_processed && cut_info.is_connector; }
-    void                invalidate_cut_info()    { cut_info.invalidate(); }
-
     // The triangular model.
     const TriangleMesh& mesh() const { return *m_mesh.get(); }
     std::shared_ptr<const TriangleMesh> mesh_ptr() const { return m_mesh; }
@@ -948,89 +780,6 @@ public:
     // The model part a painted modifier is painted on.
     ObjectID            painted_modifier_host;
 
-    // One independent paint mask per texture-displacement layer slot (see texture_displacement_layers
-    // below). Unlike the other facets fields above, a triangle may be painted (ENFORCER) in more
-    // than one of these simultaneously -- that overlap is what makes the layers "blend".
-    //
-    // These are 8 plain named fields rather than a std::array<FacetsAnnotation, N>: FacetsAnnotation's
-    // default/copy constructors are private and friended only to ModelVolume, but std::array's own
-    // implicitly-defined default/copy constructors are generated with std::array's access rights,
-    // not ModelVolume's -- so an array of FacetsAnnotation ends up with its default/copy
-    // constructors implicitly deleted regardless of the friend declaration. Use
-    // texture_displacement_facet(slot) below for array-like indexed access.
-    FacetsAnnotation texture_displacement_facets_0;
-    FacetsAnnotation texture_displacement_facets_1;
-    FacetsAnnotation texture_displacement_facets_2;
-    FacetsAnnotation texture_displacement_facets_3;
-    FacetsAnnotation texture_displacement_facets_4;
-    FacetsAnnotation texture_displacement_facets_5;
-    FacetsAnnotation texture_displacement_facets_6;
-    FacetsAnnotation texture_displacement_facets_7;
-
-    FacetsAnnotation& texture_displacement_facet(int slot) {
-        switch (slot) {
-        case 0: return texture_displacement_facets_0;
-        case 1: return texture_displacement_facets_1;
-        case 2: return texture_displacement_facets_2;
-        case 3: return texture_displacement_facets_3;
-        case 4: return texture_displacement_facets_4;
-        case 5: return texture_displacement_facets_5;
-        case 6: return texture_displacement_facets_6;
-        default: assert(slot == 7); return texture_displacement_facets_7;
-        }
-    }
-    const FacetsAnnotation& texture_displacement_facet(int slot) const { return const_cast<ModelVolume*>(this)->texture_displacement_facet(slot); }
-
-    // Small helpers for the constructor asserts below (kept out of line-noise at each call site).
-    bool texture_displacement_facets_ids_valid() const {
-        for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
-            if (!texture_displacement_facet(i).id().valid() || texture_displacement_facet(i).id() == this->id())
-                return false;
-        return true;
-    }
-    bool texture_displacement_facets_ids_invalid() const {
-        for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
-            if (texture_displacement_facet(i).id().valid())
-                return false;
-        return true;
-    }
-    bool texture_displacement_facets_all_empty() const {
-        for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
-            if (!texture_displacement_facet(i).empty())
-                return false;
-        return true;
-    }
-
-    // Texture assets (height maps) and their projection/displacement parameters. Element order
-    // is not meaningful for baking (layers are applied in TextureDisplacementLayer::slot order,
-    // see build_texture_displacement()); it only reflects UI insertion order.
-    std::vector<TextureDisplacementLayer> texture_displacement_layers;
-
-    // Whole-stack displacement settings (border handling, post-process smoothing) - see
-    // TextureDisplacementOptions. They live beside the layers rather than on one of them because
-    // they are not a property of any single layer.
-    TextureDisplacementOptions texture_displacement_options;
-
-    // The model's own texture coordinates, as the file it was imported from carried them: three per
-    // triangle of mesh().its, in its triangle order (corner k of triangle i at 3i+k), V already
-    // flipped to the sampling convention (V = 0 is the image's top row). Empty when the source had
-    // none, which is every STL and every 3mf - only a textured OBJ brings one in today.
-    //
-    // Per corner rather than per vertex because that is what a UV layout is: the two sides of a seam
-    // are the same vertex with two different coordinates, and collapsing them would smear the texture
-    // across every island boundary. TextureProjectionMethod::ModelUV maps through it, which is what
-    // lets a model that already carries a UV channel be textured on the artist's own layout instead
-    // of on a fresh unwrap.
-    //
-    // Indexed by triangle, so anything that *replaces* the mesh has to bring it across (or drop it):
-    // see transfer_uv_channel(), and reset_texture_uv() for the cases that cannot.
-    std::vector<Vec2f> texture_uv;
-
-    bool has_texture_uv() const { return !texture_uv.empty() && texture_uv.size() == mesh().its.indices.size() * 3; }
-    // Forgets the channel. For a mesh change that nothing can carry it across - a split, a boolean -
-    // where leaving it would map the texture by another mesh's triangle numbering.
-    void reset_texture_uv() { texture_uv.clear(); }
-
     // Save painting data before reset_extra_facets() discards it.
     // Used for replacing mesh without losing painting data.
     // Only for model parts and painted modifiers (not modifiers/connectors).
@@ -1042,14 +791,6 @@ public:
     // BBS: quick access for volume extruders, 1 based
     mutable std::vector<int> mmuseg_extruders;
     mutable Timestamp        mmuseg_ts;
-
-    // Is set only when volume is Embossed Text type
-    // Contain information how to re-create volume
-    std::optional<TextConfiguration> text_configuration;
-
-    // Is set only when volume is Embossed Shape
-    // Contain 2d information about embossed shape to be editabled
-    std::optional<EmbossShape> emboss_shape; 
 
     // A parent object owning this modifier volume.
     ModelObject*        get_object() const { return this->object; }
@@ -1072,8 +813,6 @@ public:
 	// Helper to check if volume is a "weak" Precise Seam type (enforced, blocked, neutral)
 	// Weak modifiers always appear below strong modifiers in UI
 	bool                is_precise_seam_weak()   const { return Slic3r::is_precise_seam_weak(m_type); }
-    bool                is_text()               const { return text_configuration.has_value(); }
-    bool                is_svg() const { return emboss_shape.has_value()  && !text_configuration.has_value(); }
     bool                is_the_only_one_part() const; // behave like an object
     t_model_material_id material_id() const { return m_material_id; }
     void                set_material_id(t_model_material_id material_id);
@@ -1102,9 +841,6 @@ public:
     // Return the number of volumes created from this one.
     // This is useful to assign different materials to different volumes of an object.
     size_t              split(unsigned int max_extruders, bool remap_paint);
-    // Replaces the mesh by its repair_mesh() result if that changed it. False if no solid can be built.
-    bool                repair(bool keep_painting, MeshRepairStats *stats = nullptr, std::string *error = nullptr,
-                               const std::function<void(int)> &progress = {});
     void                translate(double x, double y, double z) { translate(Vec3d(x, y, z)); }
     void                translate(const Vec3d& displacement);
     void                scale(const Vec3d& scaling_factors);
@@ -1183,8 +919,6 @@ public:
         this->mmu_segmentation_facets.set_new_unique_id();
         this->fuzzy_skin_facets.set_new_unique_id();
         this->painted_modifier_facets.set_new_unique_id();
-        for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
-            this->texture_displacement_facet(i).set_new_unique_id();
         // Mesh edits renew the ID of a part, its painted modifiers stay on it.
         if (this->object != nullptr && this->is_model_part())
             for (ModelVolume *v : this->object->volumes)
@@ -1198,9 +932,8 @@ public:
     // Whether multi-material painting covers every facet.
     bool is_mm_painted_everywhere() const;
     bool is_fuzzy_skin_painted() const { return !this->fuzzy_skin_facets.empty(); }
-    bool is_texture_displacement_painted() const { return !this->texture_displacement_facets_all_empty(); }
     bool is_any_painted() const {
-        return is_fdm_support_painted() || is_seam_painted() || is_mm_painted() || is_fuzzy_skin_painted() || is_texture_displacement_painted() ||
+        return is_fdm_support_painted() || is_seam_painted() || is_mm_painted() || is_fuzzy_skin_painted() ||
                !this->painted_modifier_facets.empty();
     }
     
@@ -1210,7 +943,6 @@ public:
 
 protected:
 	friend class Print;
-    friend class SLAPrint;
     friend class Model;
 	friend class ModelObject;
     friend void model_volume_list_update_supports_and_seams(ModelObject& model_object_dst, const ModelObject& model_object_new);
@@ -1255,7 +987,6 @@ private:
         assert(this->seam_facets.id().valid());
         assert(this->mmu_segmentation_facets.id().valid());
         assert(this->fuzzy_skin_facets.id().valid());
-        assert(this->texture_displacement_facets_ids_valid());
         assert(this->id() != this->config.id());
         assert(this->id() != this->supported_facets.id());
         assert(this->id() != this->seam_facets.id());
@@ -1272,7 +1003,6 @@ private:
         assert(this->seam_facets.id().valid());
         assert(this->mmu_segmentation_facets.id().valid());
         assert(this->fuzzy_skin_facets.id().valid());
-        assert(this->texture_displacement_facets_ids_valid());
         assert(this->id() != this->config.id());
         assert(this->id() != this->supported_facets.id());
         assert(this->id() != this->seam_facets.id());
@@ -1287,7 +1017,6 @@ private:
         assert(this->seam_facets.id().valid());
         assert(this->mmu_segmentation_facets.id().valid());
         assert(this->fuzzy_skin_facets.id().valid());
-        assert(this->texture_displacement_facets_ids_valid());
         assert(this->id() != this->config.id());
         assert(this->id() != this->supported_facets.id());
         assert(this->id() != this->seam_facets.id());
@@ -1302,15 +1031,7 @@ private:
         config(other.config), m_type(other.m_type), object(object), m_transformation(other.m_transformation),
         supported_facets(other.supported_facets), seam_facets(other.seam_facets), mmu_segmentation_facets(other.mmu_segmentation_facets),
         fuzzy_skin_facets(other.fuzzy_skin_facets),
-        painted_modifier_facets(other.painted_modifier_facets), painted_modifier_depth(other.painted_modifier_depth), painted_modifier_host(other.painted_modifier_host),
-        texture_displacement_facets_0(other.texture_displacement_facets_0), texture_displacement_facets_1(other.texture_displacement_facets_1),
-        texture_displacement_facets_2(other.texture_displacement_facets_2), texture_displacement_facets_3(other.texture_displacement_facets_3),
-        texture_displacement_facets_4(other.texture_displacement_facets_4), texture_displacement_facets_5(other.texture_displacement_facets_5),
-        texture_displacement_facets_6(other.texture_displacement_facets_6), texture_displacement_facets_7(other.texture_displacement_facets_7),
-        texture_displacement_layers(other.texture_displacement_layers),
-        texture_displacement_options(other.texture_displacement_options),
-        texture_uv(other.texture_uv),
-        cut_info(other.cut_info), text_configuration(other.text_configuration), emboss_shape(other.emboss_shape)
+        painted_modifier_facets(other.painted_modifier_facets), painted_modifier_depth(other.painted_modifier_depth), painted_modifier_host(other.painted_modifier_host)
     {
 		assert(this->id().valid());
         assert(this->config.id().valid());
@@ -1333,8 +1054,7 @@ private:
     // Providing a new mesh, therefore this volume will get a new unique ID assigned.
     ModelVolume(ModelObject *object, const ModelVolume &other, TriangleMesh &&mesh) :
         name(other.name), import_display_order(other.import_display_order), source(other.source), config(other.config), object(object), m_mesh(new TriangleMesh(std::move(mesh))), m_type(other.m_type), m_transformation(other.m_transformation),
-        painted_modifier_depth(other.painted_modifier_depth), painted_modifier_host(other.painted_modifier_host),
-        cut_info(other.cut_info), text_configuration(other.text_configuration), emboss_shape(other.emboss_shape)
+        painted_modifier_depth(other.painted_modifier_depth), painted_modifier_host(other.painted_modifier_host)
     {
 		assert(this->id().valid()); 
         assert(this->config.id().valid()); 
@@ -1364,8 +1084,6 @@ private:
         assert(this->seam_facets.empty());
         assert(this->mmu_segmentation_facets.empty());
         assert(this->fuzzy_skin_facets.empty());
-        assert(this->texture_displacement_facets_all_empty());
-        assert(this->texture_displacement_layers.empty());
     }
 
     ModelVolume& operator=(ModelVolume &rhs) = delete;
@@ -1374,8 +1092,6 @@ private:
 	friend class UndoRedo::StackImpl;
 	// Used for deserialization, therefore no IDs are allocated.
 	ModelVolume() : ObjectBase(-1), config(-1), supported_facets(-1), seam_facets(-1), mmu_segmentation_facets(-1), fuzzy_skin_facets(-1), painted_modifier_facets(-1),
-		texture_displacement_facets_0(-1), texture_displacement_facets_1(-1), texture_displacement_facets_2(-1), texture_displacement_facets_3(-1),
-		texture_displacement_facets_4(-1), texture_displacement_facets_5(-1), texture_displacement_facets_6(-1), texture_displacement_facets_7(-1),
 		object(nullptr) {
 		assert(this->id().invalid());
         assert(this->config.id().invalid());
@@ -1383,14 +1099,13 @@ private:
         assert(this->seam_facets.id().invalid());
         assert(this->mmu_segmentation_facets.id().invalid());
         assert(this->fuzzy_skin_facets.id().invalid());
-        assert(this->texture_displacement_facets_ids_invalid());
 	}
 	template<class Archive> void load(Archive &ar) {
 		bool has_convex_hull;
         // BBS: add backup, check modify
         bool mesh_changed = false;
         auto tr = m_transformation;
-        ar(name, import_display_order, source, m_mesh, m_type, m_material_id, m_transformation, m_is_splittable, has_convex_hull, cut_info);
+        ar(name, import_display_order, source, m_mesh, m_type, m_material_id, m_transformation, m_is_splittable, has_convex_hull);
         mesh_changed |= !(tr == m_transformation);
         auto t = supported_facets.timestamp();
         cereal::load_by_value(ar, supported_facets);
@@ -1407,16 +1122,7 @@ private:
         cereal::load_by_value(ar, painted_modifier_facets);
         mesh_changed |= t != painted_modifier_facets.timestamp();
         ar(painted_modifier_depth, painted_modifier_host);
-        for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i) {
-            FacetsAnnotation &f  = texture_displacement_facet(i);
-            Timestamp         tf = f.timestamp();
-            cereal::load_by_value(ar, f);
-            mesh_changed |= tf != f.timestamp();
-        }
-        ar(texture_displacement_layers, texture_displacement_options, texture_uv);
         cereal::load_by_value(ar, config);
-        cereal::load(ar, text_configuration);
-        cereal::load(ar, emboss_shape);
 		assert(m_mesh);
 		if (has_convex_hull) {
 			cereal::load_optional(ar, m_convex_hull);
@@ -1430,19 +1136,14 @@ private:
 	}
 	template<class Archive> void save(Archive &ar) const {
 		bool has_convex_hull = m_convex_hull.get() != nullptr;
-        ar(name, import_display_order, source, m_mesh, m_type, m_material_id, m_transformation, m_is_splittable, has_convex_hull, cut_info);
+        ar(name, import_display_order, source, m_mesh, m_type, m_material_id, m_transformation, m_is_splittable, has_convex_hull);
         cereal::save_by_value(ar, supported_facets);
         cereal::save_by_value(ar, seam_facets);
         cereal::save_by_value(ar, mmu_segmentation_facets);
         cereal::save_by_value(ar, fuzzy_skin_facets);
         cereal::save_by_value(ar, painted_modifier_facets);
         ar(painted_modifier_depth, painted_modifier_host);
-        for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
-            cereal::save_by_value(ar, texture_displacement_facet(i));
-        ar(texture_displacement_layers, texture_displacement_options, texture_uv);
         cereal::save_by_value(ar, config);
-        cereal::save(ar, text_configuration);
-        cereal::save(ar, emboss_shape);
 		if (has_convex_hull)
 			cereal::save_optional(ar, m_convex_hull);
 	}
@@ -1594,7 +1295,6 @@ public:
 
 protected:
     friend class Print;
-    friend class SLAPrint;
     friend class Model;
     friend class ModelObject;
 
@@ -1766,19 +1466,11 @@ public:
     std::shared_ptr<ModelInfo> model_info = nullptr;
     std::shared_ptr<ModelProfileInfo> profile_info = nullptr;
 
-    // Textured mesh data for texture-to-painting import. Populated by the loader when a mesh
-    // arrives with usable UVs and a texture map; consumed (and reset) by the import dialog.
-    std::shared_ptr<TexturedMesh> texture_mesh;
-
     //makerlab information
     std::string mk_name;
     std::string mk_version;
     std::vector<std::string> md_name;
     std::vector<std::string> md_value;
-
-    // Opaque parametric CAD recipe (CadDocument::serialize_recipe()), round-tripped through
-    // the 3MF as Metadata/orca_cad.bin. Empty for non-CAD projects.
-    std::string cad_recipe;
 
     void SetDesigner(std::string designer, std::string designer_user_id) {
         if (design_info == nullptr) {

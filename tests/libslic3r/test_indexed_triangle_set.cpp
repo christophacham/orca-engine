@@ -21,7 +21,6 @@
 #include "libslic3r/Geometry.hpp"
 #include "libslic3r/TriangleMesh.hpp"
 #include <Eigen/Core>
-#include <igl/per_corner_normals.h>
 
 #include "test_utils.hpp"
 
@@ -168,213 +167,6 @@ TEST_CASE("Parallel face neighbors match the sequential ones where many faces sh
     CHECK(its_face_neighbors_par(its) == sequential);
 }
 
-#include <libslic3r/QuadricEdgeCollapse.hpp>
-static float triangle_area(const Vec3f &v0, const Vec3f &v1, const Vec3f &v2)
-{
-    Vec3f ab = v1 - v0;
-    Vec3f ac = v2 - v0;
-    return ab.cross(ac).norm() / 2.f;
-}
-
-static float triangle_area(const stl_triangle_vertex_indices &triangle_indices, const std::vector<Vec3f> &vertices)
-{
-    return triangle_area(vertices[triangle_indices[0]],
-                         vertices[triangle_indices[1]],
-                         vertices[triangle_indices[2]]);
-}
-
-#if 0
-// clang complains about unused functions
-static std::mt19937 create_random_generator() {
-    std::random_device rd;
-    std::mt19937 gen(rd());
-    return gen;
-}
-#endif
-
-std::vector<Vec3f> its_sample_surface(const indexed_triangle_set &its,
-                                      double        sample_per_mm2,
-                                      std::mt19937 random_generator) // = create_random_generator())
-{
-    std::vector<Vec3f> samples;
-    std::uniform_real_distribution<float> rand01(0.f, 1.f);
-    for (const auto &triangle_indices : its.indices) {
-        float area = triangle_area(triangle_indices, its.vertices);
-        float countf;
-        float fractional = std::modf(area * sample_per_mm2, &countf);
-        int count = static_cast<int>(countf);
-
-        float generate = rand01(random_generator);
-        if (generate < fractional) ++count;
-        if (count == 0) continue;
-
-        const Vec3f &v0 = its.vertices[triangle_indices[0]];
-        const Vec3f &v1 = its.vertices[triangle_indices[1]];
-        const Vec3f &v2 = its.vertices[triangle_indices[2]];
-        for (int c = 0; c < count; c++) {
-            // barycentric coordinate
-            Vec3f b;
-            b[0] = rand01(random_generator);
-            b[1] = rand01(random_generator);
-            if ((b[0] + b[1]) > 1.f) {
-                b[0] = 1.f - b[0];
-                b[1] = 1.f - b[1];
-            }
-            b[2] = 1.f - b[0] - b[1];
-            Vec3f pos;
-            for (int i = 0; i < 3; i++) {
-                pos[i] = b[0] * v0[i] + b[1] * v1[i] + b[2] * v2[i];
-            }
-            samples.push_back(pos);
-        }        
-    }
-    return samples;
-}
-
-
-#include "libslic3r/AABBTreeIndirect.hpp"
-
-struct CompareConfig
-{
-    float max_distance = 3.f;
-    float max_average_distance = 2.f;
-};
-
-bool is_similar(const indexed_triangle_set &from,
-             const indexed_triangle_set &to,
-             const CompareConfig &cfg)
-{
-    // create ABBTree
-    auto tree = AABBTreeIndirect::build_aabb_tree_over_indexed_triangle_set(
-        from.vertices, from.indices);
-    float sum_distance = 0.f;
-    float max_distance = 0.f;
-
-    auto  collect_distances = [&](const Vec3f &surface_point) {
-        size_t hit_idx;
-        Vec3f  hit_point;
-        float  distance2 =
-            AABBTreeIndirect::squared_distance_to_indexed_triangle_set(
-                from.vertices, from.indices, tree, surface_point, hit_idx, hit_point);
-        float distance = sqrt(distance2);
-        if (max_distance < distance) max_distance = distance;
-        sum_distance += distance;
-    };
-
-    for (const Vec3f &vertex : to.vertices) { 
-        collect_distances(vertex);
-    }
-
-    for (const Vec3i32 &t : to.indices) {
-        Vec3f center(0,0,0);
-        for (size_t i = 0; i < 3; ++i) { 
-            center += to.vertices[t[i]] / 3;
-        }
-        collect_distances(center);
-    }
-
-    size_t count        = to.vertices.size() + to.indices.size();
-    float avg_distance = sum_distance / count;
-    if (avg_distance > cfg.max_average_distance || 
-        max_distance > cfg.max_distance)
-        return false;
-    return true;
-}
-
-TEST_CASE("Reduce one edge by Quadric Edge Collapse", "[its]")
-{
-    indexed_triangle_set its;
-    its.vertices = {Vec3f(-1.f, 0.f, 0.f), Vec3f(0.f, 1.f, 0.f),
-                    Vec3f(1.f, 0.f, 0.f), Vec3f(0.f, 0.f, 1.f),
-                    // vertex to be removed
-                    Vec3f(0.9f, .1f, -.1f)};
-    its.indices  = {Vec3i32(1, 0, 3), Vec3i32(2, 1, 3), Vec3i32(0, 2, 3),
-                   Vec3i32(0, 1, 4), Vec3i32(1, 2, 4), Vec3i32(2, 0, 4)};
-    // edge to remove is between vertices 2 and 4 on triangles 4 and 5
-
-    indexed_triangle_set its_ = its; // copy
-    // its_write_obj(its, "tetrhedron_in.obj");
-    uint32_t wanted_count = its.indices.size() - 1;
-    its_quadric_edge_collapse(its, wanted_count);
-    // its_write_obj(its, "tetrhedron_out.obj");
-    CHECK(its.indices.size() == 4);
-    CHECK(its.vertices.size() == 4);
-
-    for (size_t i = 0; i < 3; i++) { 
-        CHECK(its.indices[i] == its_.indices[i]);
-    }
-
-    for (size_t i = 0; i < 4; i++) {
-        if (i == 2) continue;
-        CHECK(its.vertices[i] == its_.vertices[i]);
-    }
-
-    const Vec3f &v = its.vertices[2]; // new vertex
-    const Vec3f &v2 = its_.vertices[2]; // moved vertex
-    const Vec3f &v4 = its_.vertices[4]; // removed vertex
-    for (size_t i = 0; i < 3; i++) { 
-        bool is_between = (v[i] < v4[i] && v[i] > v2[i]) ||
-                          (v[i] > v4[i] && v[i] < v2[i]);
-        CHECK(is_between);
-    }
-    CompareConfig cfg;
-    cfg.max_average_distance = 0.014f;
-    cfg.max_distance         = 0.75f;
-
-    CHECK(is_similar(its, its_, cfg));
-    CHECK(is_similar(its_, its, cfg));
-}
-
-TEST_CASE("Simplify mesh by Quadric edge collapse to 5%", "[its]")
-{
-    TriangleMesh mesh = load_model("frog_legs.obj");
-    double original_volume = its_volume(mesh.its);
-    uint32_t wanted_count = mesh.its.indices.size() * 0.05;
-    REQUIRE_FALSE(mesh.empty());
-    indexed_triangle_set its = mesh.its; // copy
-    float max_error = std::numeric_limits<float>::max();
-    its_quadric_edge_collapse(its, wanted_count, &max_error);
-    //its_write_obj(its, "frog_legs_qec.obj");
-    CHECK(its.indices.size() <= wanted_count);
-    double volume = its_volume(its);
-    CHECK(fabs(original_volume - volume) < 33.);
-
-    CompareConfig cfg;
-    cfg.max_average_distance = 0.043f;
-    cfg.max_distance         = 0.32f;
-
-    CHECK(is_similar(mesh.its, its, cfg));
-    CHECK(is_similar(its, mesh.its, cfg));
-}
-
-bool exist_triangle_with_twice_vertices(const std::vector<stl_triangle_vertex_indices>& indices)
-{
-    for (const auto &face : indices)
-        if (face[0] == face[1] || 
-            face[0] == face[2] || 
-            face[1] == face[2]) return true;
-    return false;
-}
-
-TEST_CASE("Simplify trouble case", "[its]")
-{
-    TriangleMesh tm = load_model("simplification.obj");
-    REQUIRE_FALSE(tm.empty());
-    float max_error = std::numeric_limits<float>::max();
-    uint32_t wanted_count = 0;
-    its_quadric_edge_collapse(tm.its, wanted_count, &max_error);
-    CHECK(!exist_triangle_with_twice_vertices(tm.its.indices));
-}
-
-TEST_CASE("Simplified cube should not be empty.", "[its]")
-{
-    auto its = its_make_cube(1, 2, 3);
-    float    max_error    = std::numeric_limits<float>::max();
-    uint32_t wanted_count = 0;
-    its_quadric_edge_collapse(its, wanted_count, &max_error);
-    CHECK(!its.indices.empty());
-}
-
 TEST_CASE("A box far from the origin has its center of mass at its center and spreads as a box", "[its]")
 {
     indexed_triangle_set box = its_make_cube(10., 20., 30.);
@@ -447,19 +239,42 @@ TEST_CASE("Flipped faces keep the mass properties", "[its]")
     CHECK_THAT((flipped.spread - solid.spread).norm(), WithinAbs(0., 1e-9));
 }
 
-static std::vector<Vec3f> igl_corner_normals(const indexed_triangle_set &its, double threshold_degrees)
+static std::vector<Vec3f> reference_corner_normals(const indexed_triangle_set &its, double threshold_degrees)
 {
-    Eigen::MatrixXd vertices(its.vertices.size(), 3);
-    for (size_t i = 0; i < its.vertices.size(); ++i)
-        vertices.row(Eigen::Index(i)) = its.vertices[i].cast<double>().transpose();
-    Eigen::MatrixXi indices(its.indices.size(), 3);
-    for (size_t i = 0; i < its.indices.size(); ++i)
-        indices.row(Eigen::Index(i)) = its.indices[i].transpose();
-    Eigen::MatrixXd corner_normals;
-    igl::per_corner_normals(vertices, indices, threshold_degrees, corner_normals);
-    std::vector<Vec3f> normals(size_t(corner_normals.rows()));
-    for (size_t i = 0; i < normals.size(); ++i)
-        normals[i] = corner_normals.row(Eigen::Index(i)).transpose().cast<float>();
+    const size_t       num_faces = its.indices.size();
+    std::vector<Vec3f> normals(3 * num_faces, Vec3f::Zero());
+    std::vector<Vec3d> area_normals(num_faces, Vec3d::Zero());
+    std::vector<Vec3d> unit_normals(num_faces, Vec3d::Zero());
+    std::vector<char>  valid(num_faces, 0);
+    std::vector<std::vector<size_t>> vf(its.vertices.size());
+
+    for (size_t f = 0; f < num_faces; ++f) {
+        const stl_triangle_vertex_indices &face = its.indices[f];
+        const Vec3d v0 = its.vertices[face[0]].cast<double>();
+        const Vec3d n  = (its.vertices[face[1]].cast<double>() - v0).cross(its.vertices[face[2]].cast<double>() - v0);
+        const double len2 = n.squaredNorm();
+        if (len2 > 0. && std::isfinite(len2)) {
+            area_normals[f] = n;
+            unit_normals[f] = n / std::sqrt(len2);
+            valid[f]        = 1;
+        }
+        for (int c = 0; c < 3; ++c)
+            vf[size_t(face[c])].push_back(f);
+    }
+
+    const double cos_threshold = std::cos(threshold_degrees * PI / 180.);
+    for (size_t f = 0; f < num_faces; ++f) {
+        if (!valid[f])
+            continue;
+        for (int c = 0; c < 3; ++c) {
+            Vec3d sum = Vec3d::Zero();
+            for (size_t g : vf[size_t(its.indices[f][c])])
+                if (valid[g] && unit_normals[f].dot(unit_normals[g]) > cos_threshold)
+                    sum += area_normals[g];
+            if (const double len2 = sum.squaredNorm(); len2 > 0. && std::isfinite(len2))
+                normals[3 * f + c] = (sum / std::sqrt(len2)).cast<float>();
+        }
+    }
     return normals;
 }
 
@@ -542,7 +357,7 @@ static double smoothing_time_ratio(const indexed_triangle_set &its)
     return smoothing_ms / face_normals_ms;
 }
 
-TEST_CASE("Smooth corner normals match libigl's per-corner normals", "[its]")
+TEST_CASE("Smooth corner normals match pairwise reference per-corner normals", "[its]")
 {
     // The raised fan's faces differ by up to 5 degrees around its apex, at the smoothing threshold.
     const indexed_triangle_set its =
@@ -551,7 +366,7 @@ TEST_CASE("Smooth corner normals match libigl's per-corner normals", "[its]")
                  fan_with_degenerate_face(400, 10., Vec3d(150., 150., 0.), 0.),
                  fan_with_degenerate_face(360, 10., Vec3d::Zero(), 10. * std::tan(2.5 * PI / 180.)),
                  with_nan_vertex(fan_with_degenerate_face(400, 10., Vec3d::Zero(), 0.5), 5), its_make_cube(10., 20., 30.));
-    const std::vector<Vec3f> expected = igl_corner_normals(its, 5.);
+    const std::vector<Vec3f> expected = reference_corner_normals(its, 5.);
     const std::vector<Vec3f> normals  = its_smooth_corner_normals(its, 5.);
     REQUIRE(normals.size() == expected.size());
     float  max_deviation = 0.f;

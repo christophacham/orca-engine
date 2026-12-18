@@ -1,7 +1,7 @@
 #include "FaceDetector.hpp"
 #include "BoundingBox.hpp"
 #include "TriangleMesh.hpp"
-#include "SLA/IndexedMesh.hpp"
+#include "IndexedMesh.hpp"
 #include <cstdint>
 #include <cstddef>
 #include <unordered_set>
@@ -31,7 +31,7 @@ void FaceDetector::detect_exterior_face()
         object_mesh.merge(std::move(vol_mesh));
     }
 
-    sla::IndexedMesh indexed_mesh(object_mesh);
+    IndexedMesh indexed_mesh(object_mesh);
     BoundingBoxf3 bbox = object_mesh.bounding_box();
     bbox.offset(BBOX_OFFSET);
 

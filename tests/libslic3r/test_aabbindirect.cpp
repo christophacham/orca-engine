@@ -3,7 +3,6 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include <igl/Hit.h>
 #include <cstddef>
 #include <libslic3r/TriangleMesh.hpp>
 #include <libslic3r/AABBTreeIndirect.hpp>
@@ -23,7 +22,7 @@ TEST_CASE("Building a tree over a box, ray caster and closest query", "[AABBIndi
     auto tree = AABBTreeIndirect::build_aabb_tree_over_indexed_triangle_set(tmesh.its.vertices, tmesh.its.indices);
     REQUIRE(! tree.empty());
 
-    igl::Hit<float> hit;
+    AABBTreeIndirect::Hit<float> hit;
 	bool intersected = AABBTreeIndirect::intersect_ray_first_hit(
 		tmesh.its.vertices, tmesh.its.indices,
 		tree,
@@ -34,7 +33,7 @@ TEST_CASE("Building a tree over a box, ray caster and closest query", "[AABBIndi
     REQUIRE(intersected);
     REQUIRE(hit.t == Catch::Approx(5.));
 
-    std::vector<igl::Hit<float>> hits;
+    std::vector<AABBTreeIndirect::Hit<float>> hits;
 	bool intersected2 = AABBTreeIndirect::intersect_ray_all_hits(
 		tmesh.its.vertices, tmesh.its.indices,
 		tree,
@@ -74,7 +73,7 @@ namespace {
 // The depth-first, left to right traversal intersect_ray_first_hit() used before it visited the nearest
 // child first. The ordered traversal must return the very same hit.
 template<typename RayIntersectorType, typename Scalar>
-bool reference_first_hit(const RayIntersectorType &ray_intersector, size_t node_idx, Scalar min_t, igl::Hit<float> &hit)
+bool reference_first_hit(const RayIntersectorType &ray_intersector, size_t node_idx, Scalar min_t, AABBTreeIndirect::Hit<float> &hit)
 {
     const auto &node = ray_intersector.tree.node(node_idx);
     if (! AABBTreeIndirect::detail::ray_box_intersect_invdir(ray_intersector.origin, ray_intersector.invdir,
@@ -87,13 +86,13 @@ bool reference_first_hit(const RayIntersectorType &ray_intersector, size_t node_
                                                          ray_intersector.vertices[face(0)], ray_intersector.vertices[face(1)],
                                                          ray_intersector.vertices[face(2)], t, u, v, ray_intersector.eps) &&
             t > 0.) {
-            hit = igl::Hit<float>{int(node.idx), -1, float(u), float(v), float(t)};
+            hit = AABBTreeIndirect::Hit<float>{int(node.idx), -1, float(u), float(v), float(t)};
             return true;
         }
         return false;
     }
-    igl::Hit<float> left_hit;
-    igl::Hit<float> right_hit;
+    AABBTreeIndirect::Hit<float> left_hit;
+    AABBTreeIndirect::Hit<float> right_hit;
     bool            left_ret = reference_first_hit(ray_intersector, node_idx * 2 + 1, min_t, left_hit);
     if (left_ret && left_hit.t < min_t) {
         min_t = left_hit.t;
@@ -175,12 +174,12 @@ TEST_CASE("First ray hit matches the depth-first search", "[AABBIndirect]")
     size_t hits = 0;
     size_t mismatches = 0;
     for (const auto &[origin, dir] : rays) {
-        igl::Hit<float> hit{-1, -1, 0.f, 0.f, 0.f};
+        AABBTreeIndirect::Hit<float> hit{-1, -1, 0.f, 0.f, 0.f};
         const bool      found = AABBTreeIndirect::intersect_ray_first_hit(mesh.vertices, mesh.indices, tree, origin, dir, hit);
 
         const auto ray_intersector = AABBTreeIndirect::detail::RayIntersector<stl_vertex, stl_triangle_vertex_indices, AABBTreeIndirect::Tree<3, float>, Vec3d>{
             mesh.vertices, mesh.indices, tree, origin, dir, Vec3d(dir.cwiseInverse()), 0.000001};
-        igl::Hit<float> expected{-1, -1, 0.f, 0.f, 0.f};
+        AABBTreeIndirect::Hit<float> expected{-1, -1, 0.f, 0.f, 0.f};
         const bool expected_found = reference_first_hit(ray_intersector, size_t(0), std::numeric_limits<double>::infinity(), expected);
 
         hits += found;

@@ -13,22 +13,10 @@ if (MINGW)
     add_compile_options(-Wa,-mbig-obj)
 endif ()
 
-set(OpenVDBUtils_SOURCES "")
-if (TARGET OpenVDB::openvdb)
-    set(OpenVDBUtils_SOURCES OpenVDBUtils.cpp OpenVDBUtils.hpp)
-endif()
-
 option(BUILD_SHARED_LIBS "Build shared libs" OFF)
 option(USE_SLIC3R_CONSOLE_LOG "Enable console logging in RelWithDebInfo builds" OFF)
 
-# SolveSpace constraint solver (2D sketch solver backbone), built in deps/SLVS.
-if (SLIC3R_CAD)
-    find_package(SLVS REQUIRED)
-endif ()
-
 set(lisbslic3r_sources
-    AABBMesh.cpp
-    AABBMesh.hpp
     AABBTreeIndirect.hpp
     AABBTreeLines.hpp
     Algorithm/LineSplit.cpp
@@ -120,15 +108,10 @@ set(lisbslic3r_sources
     CurveModel.hpp
     CustomGCode.cpp
     CustomGCode.hpp
-    CutUtils.cpp
-    CutUtils.hpp
     EdgeGrid.cpp
     EdgeGrid.hpp
     ElephantFootCompensation.cpp
     ElephantFootCompensation.hpp
-    Emboss.cpp
-    Emboss.hpp
-    EmbossShape.hpp
     enum_bitmask.hpp
     ExclusionVolumeGeometry.cpp
     ExclusionVolumeGeometry.hpp
@@ -137,7 +120,6 @@ set(lisbslic3r_sources
     Execution/ExecutionTBB.hpp
     ExPolygon.cpp
     ExPolygon.hpp
-    ExPolygonSerialize.hpp
     ExPolygonsIndex.cpp
     ExPolygonsIndex.hpp
     Extruder.cpp
@@ -206,12 +188,6 @@ set(lisbslic3r_sources
     FilamentMixerModel.hpp
     ColorDecomposeRecipe.cpp
     ColorDecomposeRecipe.hpp
-    TexturePainting.hpp
-    TexturePainting.cpp
-    TextureToColor/TextureToColor.hpp
-    TextureToColor/TextureToColor.cpp
-    TextureToColor/ColorUtils.hpp
-    TextureToColor/ColorUtils.cpp
     Flow.cpp
     Flow.hpp
     FlushVolCalc.cpp
@@ -224,29 +200,18 @@ set(lisbslic3r_sources
     Format/ImportNames.hpp
     Format/AssembleList.cpp
     Format/AssembleList.hpp
-    Format/DRC.cpp
-    Format/DRC.hpp
     Format/bbs_3mf.cpp
     Format/bbs_3mf.hpp
     Format/ProjectStrategy.hpp
     format.hpp
     Format/OBJ.cpp
     Format/OBJ.hpp
-    Format/AssimpImport.hpp
-    Format/AssimpImport.cpp
-    Format/ResourcePathUtils.hpp
     Format/objparser.cpp
     Format/objparser.hpp
-    Format/SL1.cpp
-    Format/SL1.hpp
     Format/STEP.cpp
     Format/STEP.hpp
     Format/STL.cpp
     Format/STL.hpp
-    Format/svg.cpp
-    Format/svg.hpp
-    Format/ZipperArchiveImport.cpp
-    Format/ZipperArchiveImport.hpp
     GCode/AdaptivePAInterpolator.cpp
     GCode/AdaptivePAInterpolator.hpp
     GCode/AdaptivePAProcessor.cpp
@@ -349,6 +314,8 @@ set(lisbslic3r_sources
     IMEXHelpers.hpp
     IMEXZones.cpp
     IMEXZones.hpp
+    IndexedMesh.cpp
+    IndexedMesh.hpp
     InstanceLock.cpp
     InstanceLock.hpp
     Int128.hpp
@@ -356,8 +323,6 @@ set(lisbslic3r_sources
     Layer.cpp
     Layer.hpp
     LayerRegion.cpp
-    LayOnFace.cpp
-    LayOnFace.hpp
     libslic3r.cpp
     libslic3r.h
     Line.cpp
@@ -365,9 +330,8 @@ set(lisbslic3r_sources
     LocalesUtils.cpp
     LocalesUtils.hpp
     MarchingSquares.hpp
-    Measure.cpp
-    Measure.hpp
-    MeasureUtils.hpp
+    MD5.cpp
+    MD5.hpp
     MeshSplitImpl.hpp
     MinAreaBoundingBox.cpp
     MinAreaBoundingBox.hpp
@@ -389,18 +353,11 @@ set(lisbslic3r_sources
     MutablePriorityQueue.hpp
     NormalUtils.cpp
     NormalUtils.hpp
-    NanoSVG.cpp
-    NSVGUtils.cpp
-    NSVGUtils.hpp
-    ObjColorUtils.cpp
-    ObjColorUtils.hpp
     ObjectID.cpp
     ObjectID.hpp
     Optimize/BruteforceOptimizer.hpp
     Optimize/NLoptOptimizer.hpp
     Optimize/Optimizer.hpp
-    Orient.cpp
-    Orient.hpp
     ParallelForFirstError.hpp
     ParallelResolve.hpp
     ParameterUtils.cpp
@@ -453,51 +410,11 @@ set(lisbslic3r_sources
     PrintRegion.cpp
     ProjectTask.cpp
     ProjectTask.hpp
-    QuadricEdgeCollapse.cpp
-    QuadricEdgeCollapse.hpp
     Semver.cpp
     ShortEdgeCollapse.cpp
     ShortEdgeCollapse.hpp
     ShortestPath.cpp
     ShortestPath.hpp
-    SLA/AGGRaster.hpp
-    SLA/BoostAdapter.hpp
-    SLA/Clustering.cpp
-    SLA/Clustering.hpp
-    SLA/ConcaveHull.cpp
-    SLA/ConcaveHull.hpp
-    SLA/Concurrency.hpp
-    SLA/Hollowing.cpp
-    SLA/Hollowing.hpp
-    SLA/IndexedMesh.cpp
-    SLA/IndexedMesh.hpp
-    SLA/JobController.hpp
-    SLA/Pad.cpp
-    SLA/Pad.hpp
-    SLAPrint.cpp
-    SLAPrint.hpp
-    SLAPrintSteps.cpp
-    SLAPrintSteps.hpp
-    SLA/RasterBase.cpp
-    SLA/RasterBase.hpp
-    SLA/RasterToPolygons.cpp
-    SLA/RasterToPolygons.hpp
-    SLA/ReprojectPointsOnMesh.hpp
-    SLA/Rotfinder.cpp
-    SLA/Rotfinder.hpp
-    SLA/SpatIndex.cpp
-    SLA/SpatIndex.hpp
-    SLA/SupportPointGenerator.cpp
-    SLA/SupportPointGenerator.hpp
-    SLA/SupportPoint.hpp
-    SLA/SupportTreeBuilder.cpp
-    SLA/SupportTreeBuilder.hpp
-    SLA/SupportTreeBuildsteps.cpp
-    SLA/SupportTreeBuildsteps.hpp
-    SLA/SupportTree.cpp
-    SLA/SupportTree.hpp
-    SLA/SupportTreeMesher.cpp
-    SLA/SupportTreeMesher.hpp
     SlicesToTriangleMesh.cpp
     SlicesToTriangleMesh.hpp
     SlicingAdaptive.cpp
@@ -533,31 +450,6 @@ set(lisbslic3r_sources
     Technologies.hpp
     Tesselate.cpp
     Tesselate.hpp
-    TextConfiguration.hpp
-    TextureDisplacement.cpp
-    TextureDisplacement.hpp
-    TextureBake/TextureBakeIndex.cpp
-    TextureBake/TextureBakeIndex.hpp
-    TextureBake/TextureBakeSubdivide.cpp
-    TextureBake/TextureBakeSubdivide.hpp
-    TextureBake/TextureBakeRegularize.cpp
-    TextureBake/TextureBakeRegularize.hpp
-    TextureBake/TextureBakeRelocate.cpp
-    TextureBake/TextureBakeRelocate.hpp
-    TextureBake/TextureBakeFlip.cpp
-    TextureBake/TextureBakeFlip.hpp
-    TextureBake/TextureBakeDebug.cpp
-    TextureBake/TextureBakeDebug.hpp
-    TextureBake/TextureBakeDisplace.cpp
-    TextureBake/TextureBakeDisplace.hpp
-    TextureBake/TextureBakeDecimate.cpp
-    TextureBake/TextureBakeDecimate.hpp
-    TextureBake/TextureBakeRepair.cpp
-    TextureBake/TextureBakeRepair.hpp
-    TextureBake/TextureBakePipeline.cpp
-    TextureBake/TextureBakePipeline.hpp
-    TextureBake/TextureBakeMesh.cpp
-    TextureBake/TextureBakeMesh.hpp
     Thread.cpp
     Thread.hpp
     Time.cpp
@@ -566,8 +458,6 @@ set(lisbslic3r_sources
     Timer.hpp
     TriangleMesh.cpp
     TriangleMesh.hpp
-    TriangleMeshDeal.cpp
-    TriangleMeshDeal.hpp
     TriangleMeshSlicer.cpp
     TriangleMeshSlicer.hpp
     TriangleSelector.cpp
@@ -594,67 +484,14 @@ set(lisbslic3r_sources
     FlushVolPredictor.cpp
 )
 
-# Parametric Design/CAD kernel. Needs the OCCT toolkits TKFillet, TKOffset and TKBool and the
-# vendored SolveSpace solver; both are pulled in only when SLIC3R_CAD is ON.
-if (SLIC3R_CAD)
-    list(APPEND lisbslic3r_sources
-            CAD/GeometryEngine.cpp
-            CAD/GeometryEngine.hpp
-            CAD/TopoRemap.cpp
-            CAD/TopoRemap.hpp
-            CAD/Quotes.cpp
-            CAD/Quotes.hpp
-            CAD/PrintCheck.cpp
-            CAD/PrintCheck.hpp
-            CAD/SketchEngine.cpp
-            CAD/SketchEngine.hpp
-            CAD/SketchConstraints.cpp
-            CAD/SketchConstraints.hpp
-            CAD/SketchSolver.cpp
-            CAD/SketchSolver.hpp
-            CAD/SketchInference.cpp
-            CAD/SketchInference.hpp
-            CAD/SketchImport.cpp
-            CAD/SketchImport.hpp
-            CAD/SheetMetal.cpp
-            CAD/SheetMetal.hpp
-            CAD/CadDocument.cpp
-            CAD/CadDocument.hpp
-            CAD/CadDocumentInternal.hpp
-            CAD/CadDocumentVariables.cpp
-            CAD/CadDocumentRecipe.cpp
-            CAD/CadDocumentUndo.cpp
-            CAD/CadDocumentEdit.cpp
-            CAD/CadDocumentRecompute.cpp
-            CAD/CadDocumentApply.cpp
-            CAD/CadDocumentSketch.cpp
-            CAD/CadDocumentSwept.cpp
-            CAD/CadDocumentDressUp.cpp
-            CAD/CadDocumentHole.cpp
-            CAD/CadDocumentPattern.cpp
-            CAD/CadDocumentBodyOps.cpp
-            CAD/CadDocumentSurface.cpp
-            CAD/CadDocumentProject.cpp
-            CAD/CadDocumentDatum.cpp
-            CAD/CadDocumentMate.cpp
-            CAD/CadDocumentSheetMetal.cpp
-            CAD/CadFeatureFields.hpp
-            CAD/ThreadStandards.cpp
-            CAD/ThreadStandards.hpp
-        )
-endif ()
-
 if (APPLE)
     list(APPEND lisbslic3r_sources
             MacUtils.mm
-            Format/ModelIO.hpp
-            Format/ModelIO.mm
         )
 endif ()
 
 add_library(libslic3r STATIC ${lisbslic3r_sources}
-    "${CMAKE_CURRENT_BINARY_DIR}/libslic3r_version.h"
-    ${OpenVDBUtils_SOURCES})
+    "${CMAKE_CURRENT_BINARY_DIR}/libslic3r_version.h")
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${lisbslic3r_sources})
 
 if (SLIC3R_STATIC)
@@ -668,17 +505,11 @@ cmake_policy(SET CMP0011 NEW)
 # can't reach it; the default opts its Boost lookup into BoostConfig (CMP0167).
 set(CMAKE_POLICY_DEFAULT_CMP0167 NEW)
 find_package(CGAL 6.2 REQUIRED)
-find_package(OpenCV REQUIRED core)
-find_package(assimp REQUIRED)
 unset(CMAKE_POLICY_DEFAULT_CMP0167)
 cmake_policy(POP)
 
 add_library(libslic3r_cgal STATIC
-    CutSurface.hpp CutSurface.cpp
     IntersectionPoints.hpp IntersectionPoints.cpp
-    MeshBoolean.hpp MeshBoolean.cpp
-    MeshRepair.hpp MeshRepair.cpp
-    TryCatchSignal.hpp TryCatchSignal.cpp
     Triangulation.hpp Triangulation.cpp
 )
 target_include_directories(libslic3r_cgal PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
@@ -707,7 +538,7 @@ endif ()
 
 # Lets CGAL algorithms given CGAL::Parallel_if_available_tag run on TBB.
 target_compile_definitions(libslic3r_cgal PRIVATE CGAL_LINKED_WITH_TBB)
-target_link_libraries(libslic3r_cgal PRIVATE ${_cgal_tgt} admesh libigl mcut boost_libs TBB::tbb)
+target_link_libraries(libslic3r_cgal PRIVATE ${_cgal_tgt} admesh boost_libs TBB::tbb)
 
 if (MSVC AND "${CMAKE_SIZEOF_VOID_P}" STREQUAL "4") # 32 bit MSVC workaround
     target_compile_definitions(libslic3r_cgal PRIVATE CGAL_DO_NOT_USE_MPZF)
@@ -722,7 +553,7 @@ target_compile_definitions(libslic3r PUBLIC CGAL_LINKED_WITH_TBB)
 if (USE_SLIC3R_CONSOLE_LOG)
     target_compile_definitions(libslic3r PRIVATE $<$<CONFIG:RelWithDebInfo>:SLIC3R_CONSOLE_LOG>)
 endif()
-target_include_directories(libslic3r PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/TextureToColor PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
+target_include_directories(libslic3r PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
 target_include_directories(libslic3r SYSTEM PUBLIC ${EXPAT_INCLUDE_DIRS})
 if (WIN32)
     # Expat is linked statically; upstream headers declare the API __declspec(dllimport)
@@ -736,7 +567,6 @@ find_package(OpenCASCADE REQUIRED)
 target_include_directories(libslic3r SYSTEM PUBLIC ${OpenCASCADE_INCLUDE_DIR})
 
 find_package(JPEG REQUIRED)
-find_package(Draco REQUIRED)
 
 # deps/OCCT/OCCT.cmake builds exactly these toolkits; keep its _occt_toolkits list in step.
 set(OCCT_LIBS
@@ -764,29 +594,6 @@ set(OCCT_LIBS
     TKMath
     TKernel
 )
-# The CAD kernel is the only consumer of TKFillet (BRepFilletAPI), TKOffset (BRepOffsetAPI)
-# and TKBool, which the other two need.
-#
-# PREPEND, never append: this list is single-pass static link order, dependents before
-# dependencies — note TKernel, which everything needs, is deliberately last. TKOffset
-# references BRepAlgo_Loop, which TKBool defines, so TKOffset must come BEFORE TKBool.
-# Appending put it after, and a strictly single-pass linker (the Flatpak build) failed with
-#     libTKOffset.a(BRepOffset_MakeLoops.cxx.o): undefined reference to
-#     `BRepAlgo_Loop::BRepAlgo_Loop()'
-# while the ordinary Linux, macOS and Windows links resolved it anyway. Use set() rather
-# than list(PREPEND), which needs CMake 3.15 and this project supports 3.13.
-if (SLIC3R_CAD)
-    set(OCCT_LIBS TKFillet TKOffset TKBool ${OCCT_LIBS})
-    # deps is configured separately, so its SLIC3R_CAD can differ from ours. deps/OCCT/OCCT.cmake
-    # builds the three CAD toolkits together under SLIC3R_CAD, so one absent toolkit proves it
-    # was OFF there; fail here rather than at link time.
-    if (NOT TARGET TKFillet)
-        message(FATAL_ERROR
-            "SLIC3R_CAD is ON, but the dependencies in ${CMAKE_PREFIX_PATH} were built with "
-            "SLIC3R_CAD=OFF (OpenCASCADE has no TKFillet). Rebuild the dependencies with -DSLIC3R_CAD=ON, "
-            "or configure this project with -DSLIC3R_CAD=OFF.")
-    endif ()
-endif ()
 # Published for the Windows packaging step in the top-level CMakeLists.txt.
 set(OCCT_LIBS "${OCCT_LIBS}" CACHE INTERNAL "OCCT toolkits linked by libslic3r")
 # OCCT built with BUILD_USE_PCH exports the precompiled headers of TKernel, TKMath, TKBRep
@@ -820,11 +627,8 @@ target_link_libraries(libslic3r
     PUBLIC
         Eigen3::Eigen
         admesh
-        libigl
         libnest2d
         miniz
-        opencv_world
-        assimp::assimp
     PRIVATE
         ${CMAKE_DL_LIBS}
         ${EXPAT_LIBRARIES}
@@ -832,11 +636,9 @@ target_link_libraries(libslic3r
         boost_libs
         cereal::cereal
         Clipper2
-        draco::draco
         glu-libtess
         JPEG::JPEG
         libslic3r_cgal
-        mcut
         noise::noise
         PNG::PNG
         qhull
@@ -845,23 +647,11 @@ target_link_libraries(libslic3r
         TBB::tbb
         TBB::tbbmalloc
         ZLIB::ZLIB
-        OpenSSL::Crypto
     )
 
 if (APPLE)
     find_library(FOUNDATION Foundation REQUIRED)
-    find_library(MODELIO ModelIO REQUIRED)
-    target_link_libraries(libslic3r PRIVATE ${FOUNDATION} ${MODELIO})
-endif ()
-
-if (TARGET OpenVDB::openvdb)
-    target_link_libraries(libslic3r PRIVATE OpenVDB::openvdb)
-    # PUBLIC so code linking libslic3r (e.g. the SLA tests) can tell whether hollowing works.
-    target_compile_definitions(libslic3r PUBLIC SLIC3R_HAS_OPENVDB)
-endif()
-
-if (SLIC3R_CAD)
-    target_link_libraries(libslic3r PUBLIC SLVS::slvs)
+    target_link_libraries(libslic3r PRIVATE ${FOUNDATION})
 endif ()
 
 if(WIN32)
@@ -874,8 +664,7 @@ endif()
 
 if (WIN32)
     # Public, since BlacklistedLibraryCheck.hpp includes windows.h. Empty
-    # WIN32_LEAN_AND_MEAN matches the sources that define it themselves; bare
-    # NOMINMAX matches the one libigl already passes.
+    # WIN32_LEAN_AND_MEAN matches the sources that define it themselves.
     target_compile_definitions(libslic3r PUBLIC "WIN32_LEAN_AND_MEAN=" "NOMINMAX")
 endif ()
 

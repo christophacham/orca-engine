@@ -27,7 +27,6 @@
 #include <boost/filesystem/directory.hpp>
 #include <boost/filesystem/path.hpp>
 
-#include <openssl/md5.h>
 #include <vector>
 
 #include "libslic3r.h"

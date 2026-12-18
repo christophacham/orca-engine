@@ -22,7 +22,7 @@
 #include "libslic3r/BrimEarsPoint.hpp"
 #include "libslic3r/Config.hpp"
 #include "libslic3r/CustomGCode.hpp"
-#include "libslic3r/TextureDisplacement.hpp"
+#include "libslic3r/MD5.hpp"
 #include "libslic3r_version.h"
 
 #include "bbs_3mf.hpp"
@@ -58,7 +58,6 @@
 #include <boost/date_time/posix_time/ptime.hpp>
 #include <boost/thread/thread_time.hpp>
 #include <boost/core/ref.hpp>
-#include <boost/assign/list_of.hpp>
 #include <cmath>
 #include <limits>
 #include <miniz.h>
@@ -72,9 +71,6 @@
 #include <stdexcept>
 #include <iomanip>
 #include <regex>
-
-#include <boost/assign.hpp>
-#include <boost/bimap.hpp>
 
 #include <boost/algorithm/string/classification.hpp>
 #include <boost/algorithm/string/split.hpp>
@@ -95,7 +91,6 @@
 #include <boost/thread/mutex.hpp>
 #include <boost/thread/thread.hpp>
 #include <boost/format.hpp>
-#include <openssl/md5.h>
 #include <string>
 #include <vector>
 #include <utility>
@@ -111,12 +106,6 @@ namespace pt = boost::property_tree;
 #include <Eigen/Dense>
 #include "miniz_extension.hpp"
 #include "nlohmann/json.hpp"
-
-#include "TextConfiguration.hpp"
-#include "EmbossShape.hpp"
-#include "ExPolygonSerialize.hpp" 
-
-#include "NSVGUtils.hpp"
 
 #include <fast_float/fast_float.h>
 #include "libslic3r/ProjectTask.hpp"
@@ -237,21 +226,14 @@ const std::string BBS_MODEL_CONFIG_RELS_FILE = "Metadata/_rels/model_settings.co
 const std::string SLICE_INFO_CONFIG_FILE = "Metadata/slice_info.config";
 const std::string FILAMENT_SEQUENCE_FILE = "Metadata/filament_sequence.json";
 const std::string BBS_LAYER_HEIGHTS_PROFILE_FILE = "Metadata/layer_heights_profile.txt";
-const std::string ORCA_CAD_RECIPE_FILE = "Metadata/orca_cad.bin";
-// Read-only: the recipe entry's pre-rename name. A reader that knows only the new one drops the
-// feature tree of every project written before the move, without a word. Never written.
-const std::string LEGACY_CAD_RECIPE_FILE = "Metadata/SnapOrca_cad.bin";
 const std::string LAYER_CONFIG_RANGES_FILE = "Metadata/layer_config_ranges.xml";
 const std::string BRIM_EAR_POINTS_FILE = "Metadata/brim_ear_points.txt";
-/*const std::string SLA_SUPPORT_POINTS_FILE = "Metadata/Slic3r_PE_sla_support_points.txt";
-const std::string SLA_DRAIN_HOLES_FILE = "Metadata/Slic3r_PE_sla_drain_holes.txt";*/
 const std::string CUSTOM_GCODE_PER_PRINT_Z_FILE = "Metadata/custom_gcode_per_layer.xml";
 const std::string AUXILIARY_DIR = "Auxiliaries/";
 const std::string PROJECT_EMBEDDED_PRINT_PRESETS_FILE = "Metadata/print_setting_";
 const std::string PROJECT_EMBEDDED_SLICE_PRESETS_FILE = "Metadata/process_settings_";
 const std::string PROJECT_EMBEDDED_FILAMENT_PRESETS_FILE = "Metadata/filament_settings_";
 const std::string PROJECT_EMBEDDED_PRINTER_PRESETS_FILE = "Metadata/machine_settings_";
-const std::string CUT_INFORMATION_FILE = "Metadata/cut_information.xml";
 
 const unsigned int AUXILIARY_STR_LEN = 12;
 const unsigned int METADATA_STR_LEN = 9;
@@ -305,24 +287,6 @@ static constexpr const char* ASSEMBLE_ITEM_TAG = "assemble_item";
 static constexpr const char* SLICE_HEADER_TAG = "header";
 static constexpr const char* SLICE_HEADER_ITEM_TAG = "header_item";
 
-// Deprecated: text_info
-static constexpr const char* TEXT_INFO_TAG        = "text_info";
-static constexpr const char* TEXT_ATTR            = "text";
-static constexpr const char* FONT_NAME_ATTR       = "font_name";
-static constexpr const char* FONT_INDEX_ATTR      = "font_index";
-static constexpr const char* FONT_SIZE_ATTR       = "font_size";
-static constexpr const char* THICKNESS_ATTR       = "thickness";
-static constexpr const char* EMBEDED_DEPTH_ATTR   = "embeded_depth";
-static constexpr const char* ROTATE_ANGLE_ATTR    = "rotate_angle";
-static constexpr const char* TEXT_GAP_ATTR        = "text_gap";
-static constexpr const char* BOLD_ATTR            = "bold";
-static constexpr const char* ITALIC_ATTR          = "italic";
-static constexpr const char* SURFACE_TEXT_ATTR    = "surface_text";
-static constexpr const char* KEEP_HORIZONTAL_ATTR = "keep_horizontal";
-static constexpr const char* HIT_MESH_ATTR        = "hit_mesh";
-static constexpr const char* HIT_POSITION_ATTR    = "hit_position";
-static constexpr const char* HIT_NORMAL_ATTR      = "hit_normal";
-
 // BBS: encrypt
 static constexpr const char* RELATIONSHIP_TAG = "Relationship";
 static constexpr const char* PID_ATTR = "pid";
@@ -361,13 +325,7 @@ static constexpr const char* CUSTOM_SUPPORTS_ATTR = "paint_supports";
 static constexpr const char* CUSTOM_FUZZY_SKIN_ATTR  = "paint_fuzzy_skin";
 static constexpr const char* CUSTOM_SEAM_ATTR = "paint_seam";
 static constexpr const char* MMU_SEGMENTATION_ATTR = "paint_color";
-// Texture displacement. One paint mask per layer slot, mirroring paint_color; the layer stack itself is
-// a JSON file in the archive, named by the volume metadata key below (see add_texture_displacement()).
-static constexpr const char* TEXTURE_DISPLACEMENT_ATTRS[Slic3r::TEXTURE_DISPLACEMENT_MAX_LAYERS] = {
-    "paint_texture_0", "paint_texture_1", "paint_texture_2", "paint_texture_3",
-    "paint_texture_4", "paint_texture_5", "paint_texture_6", "paint_texture_7" };
 static constexpr const char* TEXTURE_DISPLACEMENT_KEY = "texture_displacement";
-static constexpr const char* TEXTURE_DISPLACEMENT_DIR = "Metadata/texture_displacement/";
 static constexpr const char* PAINTED_MODIFIER_ATTR = "paint_modifier";
 // BBS
 static constexpr const char* FACE_PROPERTY_ATTR = "face_property";
@@ -456,44 +414,6 @@ static constexpr const char* MESH_STAT_DEGENERATED_FACETS   = "degenerate_facets
 static constexpr const char* MESH_STAT_FACETS_REMOVED       = "facets_removed";
 static constexpr const char* MESH_STAT_FACETS_RESERVED      = "facets_reversed";
 static constexpr const char* MESH_STAT_BACKWARDS_EDGES      = "backwards_edges";
-
-// Store / load of TextConfiguration
-static constexpr const char *TEXT_TAG = "slic3rpe:text";
-static constexpr const char *TEXT_DATA_ATTR = "text";
-// TextConfiguration::EmbossStyle
-static constexpr const char *STYLE_NAME_ATTR      = "style_name";
-static constexpr const char *FONT_DESCRIPTOR_ATTR = "font_descriptor";
-static constexpr const char *FONT_DESCRIPTOR_TYPE_ATTR = "font_descriptor_type";
-
-// TextConfiguration::FontProperty
-static constexpr const char *CHAR_GAP_ATTR    = "char_gap";
-static constexpr const char *LINE_GAP_ATTR    = "line_gap";
-static constexpr const char *LINE_HEIGHT_ATTR = "line_height";
-static constexpr const char *BOLDNESS_ATTR    = "boldness";
-static constexpr const char *SKEW_ATTR        = "skew";
-static constexpr const char *ARC_RADIUS_ATTR  = "arc_radius";
-static constexpr const char *PER_GLYPH_ATTR   = "per_glyph";
-static constexpr const char *HORIZONTAL_ALIGN_ATTR  = "horizontal";
-static constexpr const char *VERTICAL_ALIGN_ATTR    = "vertical";
-static constexpr const char *COLLECTION_NUMBER_ATTR = "collection";
-
-static constexpr const char *FONT_FAMILY_ATTR    = "family";
-static constexpr const char *FONT_FACE_NAME_ATTR = "face_name";
-static constexpr const char *FONT_STYLE_ATTR     = "style";
-static constexpr const char *FONT_WEIGHT_ATTR    = "weight";
-
-// Store / load of EmbossShape
-static constexpr const char *SHAPE_TAG = "slic3rpe:shape";
-static constexpr const char *SHAPE_SCALE_ATTR   = "scale";
-static constexpr const char *UNHEALED_ATTR = "unhealed";
-static constexpr const char *SVG_FILE_PATH_ATTR = "filepath";
-static constexpr const char *SVG_FILE_PATH_IN_3MF_ATTR = "filepath3mf";
-
-// EmbossProjection
-static constexpr const char *DEPTH_ATTR       = "depth";
-static constexpr const char *USE_SURFACE_ATTR = "use_surface";
-// static constexpr const char *FIX_TRANSFORMATION_ATTR = "transform";
-
 
 const unsigned int BBS_VALID_OBJECT_TYPES_COUNT = 2;
 const char* BBS_VALID_OBJECT_TYPES[] =
@@ -868,9 +788,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             std::vector<std::string> custom_seam;
             std::vector<std::string> mmu_segmentation;
             std::vector<std::string> fuzzy_skin;
-            // One per texture displacement layer slot, indexed like `triangles` but stored only as far as the
-            // slot's last painted triangle: empty when the slot has no paint, which is nearly every file.
-            std::vector<std::string> texture_displacement[TEXTURE_DISPLACEMENT_MAX_LAYERS];
             std::vector<std::string> painted_modifier;
             // BBS
             std::vector<std::string> face_properties;
@@ -892,8 +809,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 custom_seam.clear();
                 mmu_segmentation.clear();
                 fuzzy_skin.clear();
-                for (std::vector<std::string> &slot : texture_displacement)
-                    slot.clear();
                 painted_modifier.clear();
             }
         };
@@ -979,8 +894,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 MetadataList metadata;
                 RepairedMeshErrors mesh_stats;
                 ModelVolumeType part_type;
-                std::optional<TextConfiguration> text_configuration;
-                std::optional<EmbossShape> shape_configuration;
                 VolumeMetadata(unsigned int first_triangle_id, unsigned int last_triangle_id, ModelVolumeType type = ModelVolumeType::MODEL_PART)
                     : first_triangle_id(first_triangle_id)
                     , last_triangle_id(last_triangle_id)
@@ -1005,19 +918,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             std::optional<bool> auto_drop;
         };
 
-        struct CutObjectInfo
-        {
-            struct Connector
-            {
-                int   volume_id;
-                int   type;
-                float r_tolerance;
-                float h_tolerance;
-            };
-            CutObjectBase          id;
-            std::vector<Connector> connectors;
-        };
-
         // Map from a 1 based 3MF object ID to a 0 based ModelObject index inside m_model->objects.
         //typedef std::pair<std::string, int> Id; // BBS: encrypt
         typedef std::map<Id, CurrentObject> IdToCurrentObjectMap;
@@ -1026,14 +926,10 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         //typedef std::map<Id, ComponentsList> IdToAliasesMap;
         typedef std::vector<Instance> InstancesList;
         typedef std::map<int, ObjectMetadata> IdToMetadataMap;
-        typedef std::map<int, CutObjectInfo>  IdToCutObjectInfoMap;
         //typedef std::map<Id, Geometry> IdToGeometryMap;
         typedef std::map<int, std::vector<coordf_t>> IdToLayerHeightsProfileMap;
         typedef std::map<int, t_layer_config_ranges> IdToLayerConfigRangesMap;
         typedef std::map<int, BrimPoints>             IdToBrimPointsMap;
-        /*typedef std::map<int, std::vector<sla::SupportPoint>> IdToSlaSupportPointsMap;
-        typedef std::map<int, std::vector<sla::DrainHole>> IdToSlaDrainHolesMap;*/
-        using PathToEmbossShapeFileMap = std::map<std::string, std::shared_ptr<std::string>>;
 
         struct ObjectImporter
         {
@@ -1224,18 +1120,9 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         CurrentConfig m_curr_config;
         IdToMetadataMap m_objects_metadata;
         std::set<int>   m_items_auto_drop_off; // object ids with a build item auto_drop="0" (2.4.x layout)
-        IdToCutObjectInfoMap       m_cut_object_infos;
         IdToLayerHeightsProfileMap m_layer_heights_profiles;
         IdToLayerConfigRangesMap m_layer_config_ranges;
         IdToBrimPointsMap m_brim_ear_points;
-        /*IdToSlaSupportPointsMap m_sla_support_points;
-        IdToSlaDrainHolesMap    m_sla_drain_holes;*/
-        PathToEmbossShapeFileMap m_path_to_emboss_shape_files;
-        // Texture displacement: every file under Metadata/texture_displacement/, by archive path. Volumes
-        // are built only after the whole archive has been walked, so by the time a volume names its JSON
-        // every file it could refer to is already in here, whatever order the archive happened to be in.
-        std::map<std::string, std::string> m_texture_displacement_files;
-        void _apply_texture_displacement(ModelVolume &volume, const std::string &json_path);
         std::string m_curr_metadata_name;
         std::string m_curr_characters;
         std::string m_name;
@@ -1303,16 +1190,12 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             return it != this->model_info.metadata_items.end() && is_published_3mf_flag(it->second);
         }
 
-        bool _is_svg_shape_file(const std::string &filename) const;
         bool _extract_from_archive(mz_zip_archive& archive, std::string const & path, std::function<bool (mz_zip_archive& archive, const mz_zip_archive_file_stat& stat)>, bool restore = false);
         bool _extract_xml_from_archive(mz_zip_archive& archive, std::string const & path, XML_StartElementHandler start_handler, XML_EndElementHandler end_handler);
         bool _extract_xml_from_archive(mz_zip_archive& archive, const mz_zip_archive_file_stat& stat, XML_StartElementHandler start_handler, XML_EndElementHandler end_handler);
         bool _extract_model_from_archive(mz_zip_archive& archive, const mz_zip_archive_file_stat& stat);
-        void _extract_cut_information_from_archive(mz_zip_archive &archive, const mz_zip_archive_file_stat &stat, ConfigSubstitutionContext &config_substitutions);
         void _extract_layer_heights_profile_config_from_archive(mz_zip_archive& archive, const mz_zip_archive_file_stat& stat);
         void _extract_layer_config_ranges_from_archive(mz_zip_archive& archive, const mz_zip_archive_file_stat& stat, ConfigSubstitutionContext& config_substitutions);
-        void _extract_sla_support_points_from_archive(mz_zip_archive& archive, const mz_zip_archive_file_stat& stat);
-        void _extract_sla_drain_holes_from_archive(mz_zip_archive& archive, const mz_zip_archive_file_stat& stat);
         void _extract_brim_ear_points_from_archive(mz_zip_archive& archive, const mz_zip_archive_file_stat& stat);
 
         void _extract_custom_gcode_per_print_z_from_archive(mz_zip_archive& archive, const mz_zip_archive_file_stat& stat);
@@ -1326,7 +1209,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
 
         void _extract_auxiliary_file_from_archive(mz_zip_archive& archive, const mz_zip_archive_file_stat& stat, Model& model);
         void _extract_file_from_archive(mz_zip_archive& archive, const mz_zip_archive_file_stat& stat);
-        void _extract_embossed_svg_shape_file(const std::string &filename, mz_zip_archive &archive, const mz_zip_archive_file_stat &stat);
 
         // handlers to parse the .model file
         void _handle_start_model_xml_element(const char* name, const char** attributes);
@@ -1382,9 +1264,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         bool _handle_start_metadata(const char** attributes, unsigned int num_attributes);
         bool _handle_end_metadata();
 
-        bool _handle_start_text_configuration(const char** attributes, unsigned int num_attributes);
-        bool _handle_start_shape_configuration(const char **attributes, unsigned int num_attributes);
-
         bool _create_object_instance(std::string const & path, int object_id, const Transform3d& transform, const bool printable, unsigned int recur_counter);
 
         void _apply_transform(ModelInstance& instance, const Transform3d& transform);
@@ -1425,9 +1304,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
 
         bool _handle_start_assemble_item(const char** attributes, unsigned int num_attributes);
         bool _handle_end_assemble_item();
-
-        bool _handle_start_text_info_item(const char **attributes, unsigned int num_attributes);
-        bool _handle_end_text_info_item();
 
         // BBS: callbacks to parse the .rels file
         static void XMLCALL _handle_start_relationships_element(void* userData, const char* name, const char** attributes);
@@ -1525,7 +1401,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         m_layer_heights_profiles.clear();
         m_layer_config_ranges.clear();
         m_brim_ear_points.clear();
-        //m_sla_support_points.clear();
         m_curr_metadata_name.clear();
         m_curr_characters.clear();
         //BBS: plater data init
@@ -2042,15 +1917,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                     // extract slic3r config file
                     _extract_brim_ear_points_from_archive(archive, stat);
                 }
-                //BBS: disable SLA related files currently
-                /*else if (boost::algorithm::iequals(name, SLA_SUPPORT_POINTS_FILE)) {
-                    // extract sla support points file
-                    _extract_sla_support_points_from_archive(archive, stat);
-                }
-                else if (boost::algorithm::iequals(name, SLA_DRAIN_HOLES_FILE)) {
-                    // extract sla support points file
-                    _extract_sla_drain_holes_from_archive(archive, stat);
-                }*/
                 //BBS: project setting file
                 //if (!dont_load_config && boost::algorithm::iequals(name, BBS_PRINT_CONFIG_FILE)) {
                     // extract slic3r print config file
@@ -2059,26 +1925,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 if (!dont_load_config && boost::algorithm::iequals(name, BBS_PROJECT_CONFIG_FILE)) {
                     // extract slic3r print config file
                     _extract_project_config_from_archive(archive, stat, config, config_substitutions, model);
-                }
-                else if (boost::algorithm::iequals(name, ORCA_CAD_RECIPE_FILE)
-                      || boost::algorithm::iequals(name, LEGACY_CAD_RECIPE_FILE)) {
-                    // Restore the editable CAD recipe (optional; absent in non-CAD projects).
-                    // The current name wins over the legacy one whichever the archive lists
-                    // first, and the size the archive claims is capped before it is allocated.
-                    constexpr mz_uint64 kMaxCadRecipe = mz_uint64(1) << 30;   // 1 GiB
-                    const bool legacy = boost::algorithm::iequals(name, LEGACY_CAD_RECIPE_FILE);
-                    if (stat.m_uncomp_size > kMaxCadRecipe) {
-                        BOOST_LOG_TRIVIAL(error) << "3MF: CAD recipe of " << stat.m_uncomp_size
-                                                 << " bytes exceeds the limit; not loaded";
-                    } else if (stat.m_uncomp_size > 0 && !(legacy && !model.cad_recipe.empty())) {
-                        std::string buf((size_t)stat.m_uncomp_size, '\0');
-                        if (mz_zip_reader_extract_to_mem(&archive, stat.m_file_index, buf.data(), buf.size(), 0))
-                            model.cad_recipe = std::move(buf);
-                    }
-                }
-                else if (boost::algorithm::iequals(name, CUT_INFORMATION_FILE)) {
-                    // extract object cut info
-                    _extract_cut_information_from_archive(archive, stat, config_substitutions);
                 }
                 //BBS: project embedded presets
                 else if (!dont_load_config && boost::algorithm::istarts_with(name, PROJECT_EMBEDDED_PRINT_PRESETS_FILE)) {
@@ -2109,16 +1955,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                             return false;
                         }
                     }
-                }
-                else if (_is_svg_shape_file(name)) {
-                    _extract_embossed_svg_shape_file(name, archive, stat);
-                }
-                else if (boost::algorithm::istarts_with(name, TEXTURE_DISPLACEMENT_DIR)) {
-                    std::string contents(stat.m_uncomp_size, '\0');
-                    if (mz_zip_reader_extract_to_mem(&archive, stat.m_file_index, contents.data(), stat.m_uncomp_size, 0))
-                        m_texture_displacement_files.emplace(name, std::move(contents));
-                    else
-                        add_error("Error while reading texture displacement data");
                 }
                 else if (!dont_load_config && boost::algorithm::iequals(name, SLICE_INFO_CONFIG_FILE)) {
                     m_parsing_slice_info = true;
@@ -2259,18 +2095,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             if (obj_brim_points != m_brim_ear_points.end())
                 model_object->brim_points = std::move(obj_brim_points->second);
 
-            // m_sla_support_points are indexed by a 1 based model object index.
-            /*IdToSlaSupportPointsMap::iterator obj_sla_support_points = m_sla_support_points.find(object.second + 1);
-            if (obj_sla_support_points != m_sla_support_points.end() && !obj_sla_support_points->second.empty()) {
-                model_object->sla_support_points = std::move(obj_sla_support_points->second);
-                model_object->sla_points_status = sla::PointsStatus::UserModified;
-            }
-
-            IdToSlaDrainHolesMap::iterator obj_drain_holes = m_sla_drain_holes.find(object.second + 1);
-            if (obj_drain_holes != m_sla_drain_holes.end() && !obj_drain_holes->second.empty()) {
-                model_object->sla_drain_holes = std::move(obj_drain_holes->second);
-            }*/
-
             std::vector<Component> object_id_list;
             if (!_generate_current_object_list(object_id_list, object.first, m_current_objects))
                 return false;
@@ -2340,22 +2164,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 return false;
             // add_volume reveals edited objects, so restore persisted presentation after creation.
             model_object->imported_parts_hidden = imported_parts_hidden;
-
-            // Apply cut information for object if any was loaded
-            // m_cut_object_ids are indexed by a 1 based model object index.
-            IdToCutObjectInfoMap::iterator cut_object_info = m_cut_object_infos.find(object.second + 1);
-            if (cut_object_info != m_cut_object_infos.end()) {
-                model_object->cut_id = cut_object_info->second.id;
-                int vol_cnt = int(model_object->volumes.size());
-                for (auto connector : cut_object_info->second.connectors) {
-                    if (connector.volume_id < 0 || connector.volume_id >= vol_cnt) {
-                        add_error("Invalid connector is found");
-                        continue;
-                    }
-                    model_object->volumes[connector.volume_id]->cut_info = 
-                        ModelVolume::CutInfo(CutConnectorType(connector.type), connector.r_tolerance, connector.h_tolerance, true);
-                }
-            }
         }
 
         // If instances contain a single volume, the volume offset should be 0,0,0
@@ -2558,10 +2366,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         return true;
     }
 
-    bool _BBS_3MF_Importer::_is_svg_shape_file(const std::string &name) const { 
-        return boost::starts_with(name, MODEL_FOLDER) && boost::ends_with(name, ".svg");
-    }
-
     bool _BBS_3MF_Importer::_extract_from_archive(mz_zip_archive& archive, std::string const & path, std::function<bool (mz_zip_archive& archive, const mz_zip_archive_file_stat& stat)> extract, bool restore)
     {
         mz_uint num_entries = mz_zip_reader_get_num_files(&archive);
@@ -2745,65 +2549,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         }
 
         return true;
-    }
-
-    void _BBS_3MF_Importer::_extract_cut_information_from_archive(mz_zip_archive &archive, const mz_zip_archive_file_stat &stat, ConfigSubstitutionContext &config_substitutions)
-    {
-        if (stat.m_uncomp_size > 0) {
-            std::string buffer((size_t)stat.m_uncomp_size, 0);
-            mz_bool res = mz_zip_reader_extract_file_to_mem(&archive, stat.m_filename, (void *) buffer.data(), (size_t) stat.m_uncomp_size, 0);
-            if (res == 0) {
-                add_error("Error while reading cut information data to buffer");
-                return;
-            }
-
-            std::istringstream iss(buffer); // wrap returned xml to istringstream
-            pt::ptree objects_tree;
-            pt::read_xml(iss, objects_tree);
-
-            for (const auto& object : objects_tree.get_child("objects")) {
-                pt::ptree object_tree = object.second;
-                int obj_idx = object_tree.get<int>("<xmlattr>.id", -1);
-                if (obj_idx <= 0) {
-                    add_error("Found invalid object id");
-                    continue;
-                }
-
-                IdToCutObjectInfoMap::iterator object_item = m_cut_object_infos.find(obj_idx);
-                if (object_item != m_cut_object_infos.end()) {
-                    add_error("Found duplicated cut_object_id");
-                    continue;
-                }
-
-                CutObjectBase cut_id;
-                std::vector<CutObjectInfo::Connector>  connectors;
-
-                for (const auto& obj_cut_info : object_tree) {
-                    if (obj_cut_info.first == "cut_id") {
-                        pt::ptree cut_id_tree = obj_cut_info.second;
-                        cut_id = CutObjectBase(ObjectID( cut_id_tree.get<size_t>("<xmlattr>.id")),
-                                                         cut_id_tree.get<size_t>("<xmlattr>.check_sum"),
-                                                         cut_id_tree.get<size_t>("<xmlattr>.connectors_cnt"));
-                    }
-                    if (obj_cut_info.first == "connectors") {
-                        pt::ptree cut_connectors_tree = obj_cut_info.second;
-                        for (const auto& cut_connector : cut_connectors_tree) {
-                            if (cut_connector.first != "connector")
-                                continue;
-                            pt::ptree connector_tree = cut_connector.second;
-                            CutObjectInfo::Connector connector = {connector_tree.get<int>("<xmlattr>.volume_id"),
-                                                                  connector_tree.get<int>("<xmlattr>.type"),
-                                                                  connector_tree.get<float>("<xmlattr>.r_tolerance"),
-                                                                  connector_tree.get<float>("<xmlattr>.h_tolerance")};
-                            connectors.emplace_back(connector);
-                        }
-                    }
-                }
-
-                CutObjectInfo cut_info {cut_id, connectors};
-                m_cut_object_infos.insert({ obj_idx, cut_info });
-            }
-        }
     }
 
     void _BBS_3MF_Importer::_extract_print_config_from_archive(mz_zip_archive& archive, const mz_zip_archive_file_stat& stat, DynamicPrintConfig& config, ConfigSubstitutionContext& config_substitutions, const std::string& archive_filename)
@@ -3206,238 +2951,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             }
         }
     }
-    /*
-    void _BBS_3MF_Importer::_extract_sla_support_points_from_archive(mz_zip_archive& archive, const mz_zip_archive_file_stat& stat)
-    {
-        if (stat.m_uncomp_size > 0) {
-            std::string buffer((size_t)stat.m_uncomp_size, 0);
-            mz_bool res = mz_zip_reader_extract_file_to_mem(&archive, stat.m_filename, (void*)buffer.data(), (size_t)stat.m_uncomp_size, 0);
-            if (res == 0) {
-                add_error("Error while reading sla support points data to buffer");
-                return;
-            }
-
-            if (buffer.back() == '\n')
-                buffer.pop_back();
-
-            std::vector<std::string> objects;
-            boost::split(objects, buffer, boost::is_any_of("\n"), boost::token_compress_off);
-
-            // Info on format versioning - see 3mf.hpp
-            int version = 0;
-            std::string key("support_points_format_version=");
-            if (!objects.empty() && objects[0].find(key) != std::string::npos) {
-                objects[0].erase(objects[0].begin(), objects[0].begin() + long(key.size())); // removes the string
-                version = std::stoi(objects[0]);
-                objects.erase(objects.begin()); // pop the header
-            }
-
-            for (const std::string& object : objects) {
-                std::vector<std::string> object_data;
-                boost::split(object_data, object, boost::is_any_of("|"), boost::token_compress_off);
-
-                if (object_data.size() != 2) {
-                    add_error("Error while reading object data");
-                    continue;
-                }
-
-                std::vector<std::string> object_data_id;
-                boost::split(object_data_id, object_data[0], boost::is_any_of("="), boost::token_compress_off);
-                if (object_data_id.size() != 2) {
-                    add_error("Error while reading object id");
-                    continue;
-                }
-
-                int object_id = std::atoi(object_data_id[1].c_str());
-                if (object_id == 0) {
-                    add_error("Found invalid object id");
-                    continue;
-                }
-
-                IdToSlaSupportPointsMap::iterator object_item = m_sla_support_points.find(object_id);
-                if (object_item != m_sla_support_points.end()) {
-                    add_error("Found duplicated SLA support points");
-                    continue;
-                }
-
-                std::vector<std::string> object_data_points;
-                boost::split(object_data_points, object_data[1], boost::is_any_of(" "), boost::token_compress_off);
-
-                std::vector<sla::SupportPoint> sla_support_points;
-
-                if (version == 0) {
-                    for (unsigned int i=0; i<object_data_points.size(); i+=3)
-                    sla_support_points.emplace_back(float(std::atof(object_data_points[i+0].c_str())),
-                                                    float(std::atof(object_data_points[i+1].c_str())),
-													float(std::atof(object_data_points[i+2].c_str())),
-                                                    0.4f,
-                                                    false);
-                }
-                if (version == 1) {
-                    for (unsigned int i=0; i<object_data_points.size(); i+=5)
-                    sla_support_points.emplace_back(float(std::atof(object_data_points[i+0].c_str())),
-                                                    float(std::atof(object_data_points[i+1].c_str())),
-                                                    float(std::atof(object_data_points[i+2].c_str())),
-                                                    float(std::atof(object_data_points[i+3].c_str())),
-													//FIXME storing boolean as 0 / 1 and importing it as float.
-                                                    std::abs(std::atof(object_data_points[i+4].c_str()) - 1.) < EPSILON);
-                }
-
-                if (!sla_support_points.empty())
-                    m_sla_support_points.insert({ object_id, sla_support_points });
-            }
-        }
-    }
-
-    void _BBS_3MF_Importer::_extract_sla_drain_holes_from_archive(mz_zip_archive& archive, const mz_zip_archive_file_stat& stat)
-    {
-        if (stat.m_uncomp_size > 0) {
-            std::string buffer(size_t(stat.m_uncomp_size), 0);
-            mz_bool res = mz_zip_reader_extract_file_to_mem(&archive, stat.m_filename, (void*)buffer.data(), (size_t)stat.m_uncomp_size, 0);
-            if (res == 0) {
-                add_error("Error while reading sla support points data to buffer");
-                return;
-            }
-
-            if (buffer.back() == '\n')
-                buffer.pop_back();
-
-            std::vector<std::string> objects;
-            boost::split(objects, buffer, boost::is_any_of("\n"), boost::token_compress_off);
-
-            // Info on format versioning - see 3mf.hpp
-            int version = 0;
-            std::string key("drain_holes_format_version=");
-            if (!objects.empty() && objects[0].find(key) != std::string::npos) {
-                objects[0].erase(objects[0].begin(), objects[0].begin() + long(key.size())); // removes the string
-                version = std::stoi(objects[0]);
-                objects.erase(objects.begin()); // pop the header
-            }
-
-            for (const std::string& object : objects) {
-                std::vector<std::string> object_data;
-                boost::split(object_data, object, boost::is_any_of("|"), boost::token_compress_off);
-
-                if (object_data.size() != 2) {
-                    add_error("Error while reading object data");
-                    continue;
-                }
-
-                std::vector<std::string> object_data_id;
-                boost::split(object_data_id, object_data[0], boost::is_any_of("="), boost::token_compress_off);
-                if (object_data_id.size() != 2) {
-                    add_error("Error while reading object id");
-                    continue;
-                }
-
-                int object_id = std::atoi(object_data_id[1].c_str());
-                if (object_id == 0) {
-                    add_error("Found invalid object id");
-                    continue;
-                }
-
-                IdToSlaDrainHolesMap::iterator object_item = m_sla_drain_holes.find(object_id);
-                if (object_item != m_sla_drain_holes.end()) {
-                    add_error("Found duplicated SLA drain holes");
-                    continue;
-                }
-
-                std::vector<std::string> object_data_points;
-                boost::split(object_data_points, object_data[1], boost::is_any_of(" "), boost::token_compress_off);
-
-                sla::DrainHoles sla_drain_holes;
-
-                if (version == 1) {
-                    for (unsigned int i=0; i<object_data_points.size(); i+=8)
-                        sla_drain_holes.emplace_back(Vec3f{float(std::atof(object_data_points[i+0].c_str())),
-                                                      float(std::atof(object_data_points[i+1].c_str())),
-                                                      float(std::atof(object_data_points[i+2].c_str()))},
-                                                     Vec3f{float(std::atof(object_data_points[i+3].c_str())),
-                                                      float(std::atof(object_data_points[i+4].c_str())),
-                                                      float(std::atof(object_data_points[i+5].c_str()))},
-                                                      float(std::atof(object_data_points[i+6].c_str())),
-                                                      float(std::atof(object_data_points[i+7].c_str())));
-                }
-
-                // The holes are saved elevated above the mesh and deeper (bad idea indeed).
-                // This is retained for compatibility.
-                // Place the hole to the mesh and make it shallower to compensate.
-                // The offset is 1 mm above the mesh.
-                for (sla::DrainHole& hole : sla_drain_holes) {
-                    hole.pos += hole.normal.normalized();
-                    hole.height -= 1.f;
-                }
-
-                if (!sla_drain_holes.empty())
-                    m_sla_drain_holes.insert({ object_id, sla_drain_holes });
-            }
-        }
-    }*/
-
-    // Restores one volume's texture displacement stack from the JSON it named. Called while the volume is
-    // being built, which is after the whole archive has been walked - so every file it can refer to is
-    // already extracted, and no deferral is needed.
-    //
-    // A missing or malformed JSON leaves the volume with no layers but keeps the paint mask it already
-    // loaded, which is the same state as a project saved by a build without the feature: recoverable by
-    // picking the texture again rather than a hard failure.
-    void _BBS_3MF_Importer::_apply_texture_displacement(ModelVolume &volume, const std::string &json_path)
-    {
-        const auto json = m_texture_displacement_files.find(json_path);
-        if (json == m_texture_displacement_files.end()) {
-            add_error("Missing texture displacement data: " + json_path);
-            return;
-        }
-        std::vector<TextureDisplacementLayer> layers;
-        TextureDisplacementOptions            options;
-        if (!texture_displacement_layers_from_json(json->second, layers, options)) {
-            add_error("Malformed texture displacement data: " + json_path);
-            return;
-        }
-        // The archive is the only source of a layer's pixels. `path` comes from the project file, so loading
-        // the project must never read the file it names: that would let whoever made the project pick any
-        // local (or, on Windows, network) file to read, and the next save would embed it in the archive.
-        // `path` stays a label of where the texture came from; a layer the archive carries no image for
-        // loads without one, its settings intact, until the user picks a texture again.
-        for (TextureDisplacementLayer &layer : layers) {
-            if (layer.path_in_3mf.empty())
-                continue;
-            const auto image = m_texture_displacement_files.find(layer.path_in_3mf);
-            if (image == m_texture_displacement_files.end()) {
-                add_error("Missing texture displacement image: " + layer.path_in_3mf);
-                continue;
-            }
-            layer.image_data = std::make_shared<std::vector<unsigned char>>(image->second.begin(), image->second.end());
-        }
-        volume.texture_displacement_layers  = std::move(layers);
-        volume.texture_displacement_options = options;
-    }
-
-    void _BBS_3MF_Importer::_extract_embossed_svg_shape_file(const std::string &filename, mz_zip_archive &archive, const mz_zip_archive_file_stat &stat){
-        assert(m_path_to_emboss_shape_files.find(filename) == m_path_to_emboss_shape_files.end());
-        auto file = std::make_unique<std::string>(stat.m_uncomp_size, '\0');
-        mz_bool res  = mz_zip_reader_extract_to_mem(&archive, stat.m_file_index, (void *) file->data(), stat.m_uncomp_size, 0);
-        if (res == 0) {
-            add_error("Error while reading svg shape for emboss");
-            return;
-        }
-        
-        // store for case svg is loaded before volume
-        m_path_to_emboss_shape_files[filename] = std::move(file);
-        
-        // find embossed volume, for case svg is loaded after volume
-        for (const ModelObject* object : m_model->objects)
-        for (ModelVolume *volume : object->volumes) {
-            std::optional<EmbossShape> &es = volume->emboss_shape;
-            if (!es.has_value())
-                continue;
-            std::optional<EmbossShape::SvgFile> &svg = es->svg_file;
-            if (!svg.has_value())
-                continue;
-            if (filename.compare(svg->path_in_3mf) == 0)
-                svg->file_data = m_path_to_emboss_shape_files[filename];
-        }
-    }
 
     void _BBS_3MF_Importer::_extract_custom_gcode_per_print_z_from_archive(::mz_zip_archive &archive, const mz_zip_archive_file_stat &stat)
     {
@@ -3691,10 +3204,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             res = _handle_start_config_volume_mesh(attributes, num_attributes);
         else if (::strcmp(METADATA_TAG, name) == 0)
             res = _handle_start_config_metadata(attributes, num_attributes);
-        else if (::strcmp(SHAPE_TAG, name) == 0)
-            res = _handle_start_shape_configuration(attributes, num_attributes);
-        else if (::strcmp(TEXT_TAG, name) == 0)
-            res = _handle_start_text_configuration(attributes, num_attributes);
         else if (::strcmp(PLATE_TAG, name) == 0)
             res = _handle_start_config_plater(attributes, num_attributes);
         else if (::strcmp(INSTANCE_TAG, name) == 0)
@@ -3711,8 +3220,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             res = _handle_start_assemble(attributes, num_attributes);
         else if (::strcmp(ASSEMBLE_ITEM_TAG, name) == 0)
             res = _handle_start_assemble_item(attributes, num_attributes);
-        else if (::strcmp(TEXT_INFO_TAG, name) == 0)
-            res = _handle_start_text_info_item(attributes, num_attributes);
 
         if (!res)
             _stop_xml_parser();
@@ -4069,12 +3576,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             m_curr_object->geometry.custom_seam.push_back(bbs_get_attribute_value_string(attributes, num_attributes, CUSTOM_SEAM_ATTR));
             m_curr_object->geometry.mmu_segmentation.push_back(bbs_get_attribute_value_string(attributes, num_attributes, MMU_SEGMENTATION_ATTR));
             m_curr_object->geometry.fuzzy_skin.push_back(bbs_get_attribute_value_string(attributes, num_attributes, CUSTOM_FUZZY_SKIN_ATTR));
-            for (int slot = 0; slot < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++slot)
-                if (const char *paint = bbs_get_attribute_value_charptr(attributes, num_attributes, TEXTURE_DISPLACEMENT_ATTRS[slot])) {
-                    std::vector<std::string> &mask = m_curr_object->geometry.texture_displacement[slot];
-                    mask.resize(m_curr_object->geometry.triangles.size());
-                    mask.back() = paint;
-                }
             m_curr_object->geometry.painted_modifier.push_back(bbs_get_attribute_value_string(attributes, num_attributes, PAINTED_MODIFIER_ATTR));
             // BBS
             m_curr_object->geometry.face_properties.push_back(bbs_get_attribute_value_string(attributes, num_attributes, FACE_PROPERTY_ATTR));
@@ -4286,104 +3787,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             model_info.metadata_items[m_curr_metadata_name] = xml_unescape(m_curr_characters);
         }
 
-        return true;
-    }
-
-    struct TextConfigurationSerialization
-    {
-    public:
-        TextConfigurationSerialization() = delete;
-                
-        using TypeToName = boost::bimap<EmbossStyle::Type, std::string_view>;
-        static const TypeToName type_to_name;
-
-        using HorizontalAlignToName = boost::bimap<FontProp::HorizontalAlign, std::string_view>;
-        static const HorizontalAlignToName horizontal_align_to_name;
-
-        using VerticalAlignToName = boost::bimap<FontProp::VerticalAlign, std::string_view>;
-        static const VerticalAlignToName vertical_align_to_name;
-        
-        static EmbossStyle::Type get_type(std::string_view type) {
-            const auto& to_type = TextConfigurationSerialization::type_to_name.right;
-            auto type_item = to_type.find(type);
-            assert(type_item != to_type.end());
-            if (type_item == to_type.end()) return EmbossStyle::Type::undefined;
-            return type_item->second;        
-        }
-
-        static std::string_view get_name(EmbossStyle::Type type) {
-            const auto& to_name = TextConfigurationSerialization::type_to_name.left;
-            auto type_name = to_name.find(type);
-            assert(type_name != to_name.end());
-            if (type_name == to_name.end()) return "unknown type";
-            return type_name->second;
-        }
-
-        static void to_xml(std::stringstream &stream, const TextConfiguration &tc);
-        static std::optional<TextConfiguration> read(const char **attributes, unsigned int num_attributes);
-        static EmbossShape read_old(const char **attributes, unsigned int num_attributes);
-    };
-
-    bool _BBS_3MF_Importer::_handle_start_text_configuration(const char **attributes, unsigned int num_attributes)
-    {
-        IdToMetadataMap::iterator object = m_objects_metadata.find(m_curr_config.object_id);
-        if (object == m_objects_metadata.end()) {
-            add_error("Can not assign volume mesh to a valid object");
-            return false;
-        }
-        if (object->second.volumes.empty()) {
-            add_error("Can not assign mesh to a valid volume");
-            return false;
-        }
-        ObjectMetadata::VolumeMetadata& volume = object->second.volumes.back();
-        volume.text_configuration = TextConfigurationSerialization::read(attributes, num_attributes);
-        if (!volume.text_configuration.has_value())
-            return false;
-
-        // Is 3mf version with shapes?
-        if (volume.shape_configuration.has_value())
-            return true;
-
-        // Back compatibility for 3mf version without shapes
-        volume.shape_configuration = TextConfigurationSerialization::read_old(attributes, num_attributes);
-        return true;
-    }
-
-    // Definition of read/write method for EmbossShape
-    static void                       to_xml(std::stringstream &stream, const EmbossShape &es, const ModelVolume &volume, mz_zip_archive &archive,bool export_full_path);
-    static std::optional<EmbossShape> read_emboss_shape(const char **attributes, unsigned int num_attributes);
-
-    bool _BBS_3MF_Importer::_handle_start_shape_configuration(const char **attributes, unsigned int num_attributes)
-    {
-        IdToMetadataMap::iterator object = m_objects_metadata.find(m_curr_config.object_id);
-        if (object == m_objects_metadata.end()) {
-            add_error("Can not assign volume mesh to a valid object");
-            return false;
-        }
-        auto &volumes = object->second.volumes;
-        if (volumes.empty()) {
-            add_error("Can not assign mesh to a valid volume");
-            return false;
-        }
-        ObjectMetadata::VolumeMetadata &volume = volumes.back();
-        volume.shape_configuration = read_emboss_shape(attributes, num_attributes);
-        if (!volume.shape_configuration.has_value())
-            return false;
-
-        // Fill svg file content into shape_configuration
-        std::optional<EmbossShape::SvgFile> &svg = volume.shape_configuration->svg_file;
-        if (!svg.has_value())
-            return true; // do not contain svg file
-
-        const std::string &path = svg->path_in_3mf;
-        if (path.empty()) 
-            return true; // do not contain svg file
-
-        auto it = m_path_to_emboss_shape_files.find(path);
-        if (it == m_path_to_emboss_shape_files.end())
-            return true; // svg file is not loaded yet
-
-        svg->file_data = it->second;
         return true;
     }
 
@@ -5088,63 +4491,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         return true;
     }
 
-    bool _BBS_3MF_Importer::_handle_start_text_info_item(const char **attributes, unsigned int num_attributes)
-    {
-        IdToMetadataMap::iterator object = m_objects_metadata.find(m_curr_config.object_id);
-        if (object == m_objects_metadata.end()) {
-            add_error("can not find object for text_info, id " + std::to_string(m_curr_config.object_id));
-            return false;
-        }
-        if ((m_curr_config.volume_id == -1) || ((object->second.volumes.size() - 1) < m_curr_config.volume_id)) {
-            add_error("can not find part for text_info");
-            return false;
-        }
-
-        ObjectMetadata::VolumeMetadata &volume = object->second.volumes[m_curr_config.volume_id];
-
-        if (volume.text_configuration.has_value()) {
-            add_error("Both text_info and text_configuration found, ignore legacy text_info");
-            return true;
-        }
-
-        // TODO: Orca: support legacy text info
-        /*
-        TextInfo text_info;
-        text_info.m_text      = xml_unescape(bbs_get_attribute_value_string(attributes, num_attributes, TEXT_ATTR));
-        text_info.m_font_name = bbs_get_attribute_value_string(attributes, num_attributes, FONT_NAME_ATTR);
-
-        text_info.m_curr_font_idx = bbs_get_attribute_value_int(attributes, num_attributes, FONT_INDEX_ATTR);
-
-        text_info.m_font_size = bbs_get_attribute_value_float(attributes, num_attributes, FONT_SIZE_ATTR);
-        text_info.m_thickness = bbs_get_attribute_value_float(attributes, num_attributes, THICKNESS_ATTR);
-        text_info.m_embeded_depth = bbs_get_attribute_value_float(attributes, num_attributes, EMBEDED_DEPTH_ATTR);
-        text_info.m_rotate_angle  = bbs_get_attribute_value_float(attributes, num_attributes, ROTATE_ANGLE_ATTR);
-        text_info.m_text_gap      = bbs_get_attribute_value_float(attributes, num_attributes, TEXT_GAP_ATTR);
-
-        text_info.m_bold      = bbs_get_attribute_value_int(attributes, num_attributes, BOLD_ATTR);
-        text_info.m_italic    = bbs_get_attribute_value_int(attributes, num_attributes, ITALIC_ATTR);
-        text_info.m_is_surface_text = bbs_get_attribute_value_int(attributes, num_attributes, SURFACE_TEXT_ATTR);
-        text_info.m_keep_horizontal = bbs_get_attribute_value_int(attributes, num_attributes, KEEP_HORIZONTAL_ATTR);
-
-        text_info.m_rr.mesh_id = bbs_get_attribute_value_int(attributes, num_attributes, HIT_MESH_ATTR);
-
-        std::string hit_pos = bbs_get_attribute_value_string(attributes, num_attributes, HIT_POSITION_ATTR);
-        if (!hit_pos.empty())
-            text_info.m_rr.hit = get_vec3_from_string(hit_pos);
-
-        std::string hit_normal = bbs_get_attribute_value_string(attributes, num_attributes, HIT_NORMAL_ATTR);
-        if (!hit_normal.empty())
-            text_info.m_rr.normal = get_vec3_from_string(hit_normal);
-
-        volume.text_info = text_info;*/
-        return true;
-    }
-
-    bool _BBS_3MF_Importer::_handle_end_text_info_item()
-    {
-        return true;
-    }
-
     void XMLCALL _BBS_3MF_Importer::_handle_start_relationships_element(void* userData, const char* name, const char** attributes)
     {
         _BBS_3MF_Importer* importer = (_BBS_3MF_Importer*)userData;
@@ -5441,28 +4787,11 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 volume->mmu_segmentation_facets.touch();
                 volume->fuzzy_skin_facets.shrink_to_fit();
                 volume->fuzzy_skin_facets.touch();
-                for (int slot = 0; slot < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++slot) {
-                    const std::vector<std::string> &mask = sub_object->geometry.texture_displacement[slot];
-                    if (mask.empty())
-                        continue; // no triangle painted on this slot
-                    FacetsAnnotation &facets = volume->texture_displacement_facet(slot);
-                    facets.reserve(triangles_count);
-                    for (size_t i = 0; i < triangles_count && i < mask.size(); ++i)
-                        if (!mask[i].empty())
-                            facets.set_triangle_from_string(i, mask[i]);
-                    facets.shrink_to_fit();
-                    facets.touch();
-                }
                 volume->painted_modifier_facets.shrink_to_fit();
                 volume->painted_modifier_facets.touch();
             }
 
             volume->set_type(volume_data->part_type);
-            
-            if (auto &es = volume_data->shape_configuration; es.has_value())
-                volume->emboss_shape = std::move(es);            
-            if (auto &tc = volume_data->text_configuration; tc.has_value())
-                volume->text_configuration = std::move(tc);
 
             // Apply the seam mode after all base-type metadata, regardless of XML key order.
             ModelVolumeType precise_seam_type = ModelVolumeType::INVALID;
@@ -5473,7 +4802,7 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 if (metadata.key == NAME_KEY)
                     volume->name = metadata.value;
                 else if (metadata.key == TEXTURE_DISPLACEMENT_KEY)
-                    _apply_texture_displacement(*volume, metadata.value);
+                    continue;
                 //else if ((metadata.key == MODIFIER_KEY) && (metadata.value == "1"))
 				//	volume->set_type(ModelVolumeType::PARAMETER_MODIFIER);
 				//for old format
@@ -5660,20 +4989,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             volume->seam_facets.shrink_to_fit();
             volume->mmu_segmentation_facets.shrink_to_fit();
 
-            for (int slot = 0; slot < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++slot) {
-                const std::vector<std::string> &mask = geometry.texture_displacement[slot];
-                if (mask.empty())
-                    continue; // written by a build without the feature
-                FacetsAnnotation &facets = volume->texture_displacement_facet(slot);
-                facets.reserve(triangles_count);
-                for (size_t i = 0; i < triangles_count; ++i) {
-                    const size_t index = volume_data.first_triangle_id + i;
-                    if (index < mask.size() && !mask[index].empty())
-                        facets.set_triangle_from_string(i, mask[index]);
-                }
-                facets.shrink_to_fit();
-                facets.touch();
-            }
             volume->set_type(volume_data.part_type);
 
             // apply the remaining volume's metadata
@@ -5681,7 +4996,7 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 if (metadata.key == NAME_KEY)
                     volume->name = metadata.value;
                 else if (metadata.key == TEXTURE_DISPLACEMENT_KEY)
-                    _apply_texture_displacement(*volume, metadata.value);
+                    continue;
                 //else if ((metadata.key == MODIFIER_KEY) && (metadata.value == "1"))
 				//	volume->set_type(ModelVolumeType::PARAMETER_MODIFIER);
 				//for old format
@@ -5985,12 +5300,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             current_object->geometry.custom_seam.push_back(bbs_get_attribute_value_string(attributes, num_attributes, CUSTOM_SEAM_ATTR));
             current_object->geometry.mmu_segmentation.push_back(bbs_get_attribute_value_string(attributes, num_attributes, MMU_SEGMENTATION_ATTR));
             current_object->geometry.fuzzy_skin.push_back(bbs_get_attribute_value_string(attributes, num_attributes, CUSTOM_FUZZY_SKIN_ATTR));
-            for (int slot = 0; slot < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++slot)
-                if (const char *paint = bbs_get_attribute_value_charptr(attributes, num_attributes, TEXTURE_DISPLACEMENT_ATTRS[slot])) {
-                    std::vector<std::string> &mask = current_object->geometry.texture_displacement[slot];
-                    mask.resize(current_object->geometry.triangles.size());
-                    mask.back() = paint;
-                }
             current_object->geometry.painted_modifier.push_back(bbs_get_attribute_value_string(attributes, num_attributes, PAINTED_MODIFIER_ATTR));
             // BBS
             current_object->geometry.face_properties.push_back(bbs_get_attribute_value_string(attributes, num_attributes, FACE_PROPERTY_ATTR));
@@ -6351,18 +5660,14 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         bool _add_mesh_to_object_stream(std::function<bool(std::string &, bool)> const &flush, ObjectData const &object_data) const;
         bool _add_build_to_model_stream(std::stringstream& stream, const BuildItemsList& build_items) const;
         bool _add_layer_height_profile_file_to_archive(mz_zip_archive& archive, Model& model);
-        bool _add_cad_recipe_file_to_archive(mz_zip_archive& archive, Model& model);
         bool _add_layer_config_ranges_file_to_archive(mz_zip_archive& archive, Model& model);
         bool _add_brim_ear_points_file_to_archive(mz_zip_archive& archive, Model& model);
-        bool _add_sla_support_points_file_to_archive(mz_zip_archive& archive, Model& model);
-        bool _add_sla_drain_holes_file_to_archive(mz_zip_archive& archive, Model& model);
         bool _add_print_config_file_to_archive(mz_zip_archive& archive, const DynamicPrintConfig &config);
         //BBS: add project config file logic for json format
         bool _add_project_config_file_to_archive(mz_zip_archive& archive, const DynamicPrintConfig &config, Model& model);
         //BBS: add project embedded preset files
         bool _add_project_embedded_presets_to_archive(mz_zip_archive& archive, Model& model, std::vector<Preset*> project_presets);
         bool _add_model_config_file_to_archive(mz_zip_archive& archive, const Model& model, PlateDataPtrs& plate_data_list, const ObjectToObjectDataMap &objects_data, const DynamicPrintConfig& config, int export_plate_idx = -1, bool save_gcode = true, bool use_loaded_id = false);
-        bool _add_cut_information_file_to_archive(mz_zip_archive &archive, Model &model);
         bool _add_slice_info_config_file_to_archive(mz_zip_archive &archive, const Model &model, PlateDataPtrs &plate_data_list, const ObjectToObjectDataMap &objects_data, const DynamicPrintConfig& config);
         bool _add_filament_sequence_file_to_archive(mz_zip_archive& archive, const PlateDataPtrs& plate_data_list);
         bool _add_gcode_file_to_archive(mz_zip_archive& archive, const Model& model, PlateDataPtrs& plate_data_list, Export3mfProgressFn proFn = nullptr);
@@ -6761,11 +6066,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 return false;
             }
 
-            if (!_add_cad_recipe_file_to_archive(archive, model)) {
-                close_zip_writer(&archive);
-                return false;
-            }
-
             // BBS progress point
             /*BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ":" <<__LINE__ << boost::format("export 3mf EXPORT_STAGE_ADD_LAYER_RANGE\n");
             if (proFn) {
@@ -6786,25 +6086,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 close_zip_writer(&archive);
                 return false;
             }
-
-            // BBS progress point
-            /*BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ":" <<__LINE__ << boost::format("export 3mf EXPORT_STAGE_ADD_SUPPORT\n");
-            if (proFn) {
-                proFn(EXPORT_STAGE_ADD_SUPPORT, 0, 1, cb_cancel);
-                if (cb_cancel)
-                    return false;
-            }
-
-            // Adds sla support points file ("Metadata/Slic3r_PE_sla_support_points.txt").
-            // All  sla support points of all ModelObjects are stored here, indexed by 1 based index of the ModelObject in Model.
-            // The index differes from the index of an object ID of an object instance of a 3MF file!
-            if (!_add_sla_support_points_file_to_archive(archive, model)) {
-                return false;
-            }
-
-            if (!_add_sla_drain_holes_file_to_archive(archive, model)) {
-                return false;
-            }*/
 
             // BBS progress point
             BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ":" << __LINE__ << boost::format(", before add custom gcodes\n");
@@ -6860,23 +6141,17 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             for (int i = 0; i < plate_data_list.size(); i++) {
                 PlateData *plate_data = plate_data_list[i];
                 if (!plate_data->gcode_file.empty() && plate_data->is_sliced_valid && boost::filesystem::exists(plate_data->gcode_file)) {
-                    unsigned char digest[16];
-                    MD5_CTX       ctx;
-                    MD5_Init(&ctx);
+                    MD5::Context                ctx;
                     auto                        src_gcode_file = plate_data->gcode_file;
                     boost::filesystem::ifstream ifs(src_gcode_file, std::ios::binary);
                     std::string                 buf(64 * 1024, 0);
-                    const std::size_t &         size      = boost::filesystem::file_size(src_gcode_file);
-                    std::size_t                 left_size = size;
                     while (ifs) {
                         ifs.read(buf.data(), buf.size());
-                        int read_bytes = ifs.gcount();
-                        MD5_Update(&ctx, (unsigned char *) buf.data(), read_bytes);
+                        const std::streamsize read_bytes = ifs.gcount();
+                        if (read_bytes > 0)
+                            ctx.update(buf.data(), static_cast<size_t>(read_bytes));
                     }
-                    MD5_Final(digest, &ctx);
-                    char md5_str[33];
-                    for (int j = 0; j < 16; j++) { sprintf(&md5_str[j * 2], "%02X", (unsigned int) digest[j]); }
-                    plate_data->gcode_file_md5 = std::string(md5_str);
+                    plate_data->gcode_file_md5 = ctx.final_hex_upper();
                     std::string target_file    = (boost::format("Metadata/plate_%1%.gcode.md5") % (plate_data->plate_index + 1)).str();
                     if (!mz_zip_writer_add_mem(&archive, target_file.c_str(), (const void *) plate_data->gcode_file_md5.c_str(), plate_data->gcode_file_md5.length(),
                                                MZ_DEFAULT_COMPRESSION)) {
@@ -6902,11 +6177,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         // is stored here as well.
         if (!_add_model_config_file_to_archive(archive, model, plate_data_list, objects_data, *config, export_plate_idx, m_save_gcode, m_use_loaded_id)) {
             BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << ":" << __LINE__ << boost::format(", _add_model_config_file_to_archive failed\n");
-            return false;
-        }
-
-        if (!_add_cut_information_file_to_archive(archive, model)) {
-            BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << ":" << __LINE__ << boost::format(", _add_cut_information_file_to_archive failed\n");
             return false;
         }
 
@@ -7442,14 +6712,10 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                             if (iter != m_shared_meshes.end())
                             {
                                 const ModelVolume* shared_volume = iter->second.second;
-                                bool same_texture_paint = true;
-                                for (int slot = 0; slot < int(TEXTURE_DISPLACEMENT_MAX_LAYERS) && same_texture_paint; ++slot)
-                                    same_texture_paint = shared_volume->texture_displacement_facet(slot).equals(volume->texture_displacement_facet(slot));
                                 if ((shared_volume->supported_facets.equals(volume->supported_facets))
                                     && (shared_volume->seam_facets.equals(volume->seam_facets))
                                     && (shared_volume->mmu_segmentation_facets.equals(volume->mmu_segmentation_facets))
                                     && (shared_volume->fuzzy_skin_facets.equals(volume->fuzzy_skin_facets))
-                                    && same_texture_paint
                                     && (shared_volume->painted_modifier_facets.equals(volume->painted_modifier_facets)))
                                 {
                                     auto data = iter->second.first;
@@ -7866,20 +7132,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                     output_buffer += "\"";
                 }
 
-                // One attribute per texture displacement layer slot. Older readers ignore attributes they do
-                // not know, so a project written here still opens in a build without the feature - it just
-                // loses the paint, which is also all it could have done with it.
-                for (int slot = 0; slot < TEXTURE_DISPLACEMENT_MAX_LAYERS; ++slot) {
-                    const std::string texture_paint = volume->texture_displacement_facet(slot).get_triangle_as_string(i);
-                    if (texture_paint.empty())
-                        continue;
-                    output_buffer += " ";
-                    output_buffer += TEXTURE_DISPLACEMENT_ATTRS[slot];
-                    output_buffer += "=\"";
-                    output_buffer += texture_paint;
-                    output_buffer += "\"";
-                }
-
                 std::string painted_modifier_data_string = volume->painted_modifier_facets.get_triangle_as_string(i);
                 if (!painted_modifier_data_string.empty()) {
                     output_buffer += " ";
@@ -7959,69 +7211,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         return true;
     }
 
-    bool _BBS_3MF_Exporter::_add_cut_information_file_to_archive(mz_zip_archive &archive, Model &model)
-    {
-        std::string out = "";
-        pt::ptree tree;
-
-        unsigned int object_cnt = 0;
-        for (const ModelObject* object : model.objects) {
-            object_cnt++;
-            if (!object->is_cut())
-                continue;
-            pt::ptree& obj_tree = tree.add("objects.object", "");
-
-            obj_tree.put("<xmlattr>.id", object_cnt);
-
-            // Store info for cut_id
-            pt::ptree& cut_id_tree = obj_tree.add("cut_id", "");
-
-            // store cut_id atributes
-            cut_id_tree.put("<xmlattr>.id",             object->cut_id.id().id);
-            cut_id_tree.put("<xmlattr>.check_sum",      object->cut_id.check_sum());
-            cut_id_tree.put("<xmlattr>.connectors_cnt", object->cut_id.connectors_cnt());
-
-            int volume_idx = -1;
-            for (const ModelVolume* volume : object->volumes) {
-                ++volume_idx;
-                if (volume->is_cut_connector()) {
-                    pt::ptree& connectors_tree = obj_tree.add("connectors.connector", "");
-                    connectors_tree.put("<xmlattr>.volume_id",   volume_idx);
-                    connectors_tree.put("<xmlattr>.type",        int(volume->cut_info.connector_type));
-                    connectors_tree.put("<xmlattr>.r_tolerance", volume->cut_info.radius_tolerance);
-                    connectors_tree.put("<xmlattr>.h_tolerance", volume->cut_info.height_tolerance);
-                }
-            }
-        }
-
-        if (!tree.empty()) {
-            std::ostringstream oss;
-            pt::write_xml(oss, tree);
-            out = oss.str();
-
-            // Post processing("beautification") of the output string for a better preview
-            boost::replace_all(out, "><object", ">\n <object");
-            boost::replace_all(out, "><cut_id", ">\n  <cut_id");
-            boost::replace_all(out, "></cut_id>", ">\n  </cut_id>");
-            boost::replace_all(out, "><connectors", ">\n  <connectors");
-            boost::replace_all(out, "></connectors>", ">\n  </connectors>");
-            boost::replace_all(out, "><connector", ">\n   <connector");
-            boost::replace_all(out, "></connector>", ">\n   </connector>");
-            boost::replace_all(out, "></object>", ">\n </object>");
-            // OR just 
-            boost::replace_all(out, "><", ">\n<");
-        }
-
-        if (!out.empty()) {
-            if (!mz_zip_writer_add_mem(&archive, CUT_INFORMATION_FILE.c_str(), (const void*)out.data(), out.length(), MZ_DEFAULT_COMPRESSION)) {
-                add_error("Unable to add cut information file to archive");
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     bool _BBS_3MF_Exporter::_add_layer_height_profile_file_to_archive(mz_zip_archive& archive, Model& model)
     {
         assert(is_decimal_separator_point());
@@ -8054,19 +7243,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             }
         }
 
-        return true;
-    }
-
-    bool _BBS_3MF_Exporter::_add_cad_recipe_file_to_archive(mz_zip_archive& archive, Model& model)
-    {
-        if (model.cad_recipe.empty())
-            return true;
-        if (!mz_zip_writer_add_mem(&archive, ORCA_CAD_RECIPE_FILE.c_str(),
-                (const void*)model.cad_recipe.data(), model.cad_recipe.length(),
-                MZ_DEFAULT_COMPRESSION)) {
-            add_error("Unable to add CAD recipe file to archive");
-            return false;
-        }
         return true;
     }
 
@@ -8163,95 +7339,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         return true;
     }
 
-    /*
-    bool _BBS_3MF_Exporter::_add_sla_support_points_file_to_archive(mz_zip_archive& archive, Model& model)
-    {
-        assert(is_decimal_separator_point());
-        std::string out = "";
-        char buffer[1024];
-
-        unsigned int count = 0;
-        for (const ModelObject* object : model.objects) {
-            ++count;
-            const std::vector<sla::SupportPoint>& sla_support_points = object->sla_support_points;
-            if (!sla_support_points.empty()) {
-                sprintf(buffer, "object_id=%d|", count);
-                out += buffer;
-
-                // Store the layer height profile as a single space separated list.
-                for (size_t i = 0; i < sla_support_points.size(); ++i) {
-                    sprintf(buffer, (i==0 ? "%f %f %f %f %f" : " %f %f %f %f %f"),  sla_support_points[i].pos(0), sla_support_points[i].pos(1), sla_support_points[i].pos(2), sla_support_points[i].head_front_radius, (float)sla_support_points[i].is_new_island);
-                    out += buffer;
-                }
-                out += "\n";
-            }
-        }
-
-        if (!out.empty()) {
-            // Adds version header at the beginning:
-            //out = std::string("support_points_format_version=") + std::to_string(support_points_format_version) + std::string("\n") + out;
-
-            if (!mz_zip_writer_add_mem(&archive, SLA_SUPPORT_POINTS_FILE.c_str(), (const void*)out.data(), out.length(), MZ_DEFAULT_COMPRESSION)) {
-                add_error("Unable to add sla support points file to archive");
-                BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << ":" << __LINE__ << boost::format("Unable to add sla support points file to archive\n");
-                return false;
-            }
-        }
-        return true;
-    }
-
-    bool _BBS_3MF_Exporter::_add_sla_drain_holes_file_to_archive(mz_zip_archive& archive, Model& model)
-    {
-        assert(is_decimal_separator_point());
-        const char *const fmt = "object_id=%d|";
-        std::string out;
-
-        unsigned int count = 0;
-        for (const ModelObject* object : model.objects) {
-            ++count;
-            sla::DrainHoles drain_holes = object->sla_drain_holes;
-
-            // The holes were placed 1mm above the mesh in the first implementation.
-            // This was a bad idea and the reference point was changed in 2.3 so
-            // to be on the mesh exactly. The elevated position is still saved
-            // in 3MFs for compatibility reasons.
-            for (sla::DrainHole& hole : drain_holes) {
-                hole.pos -= hole.normal.normalized();
-                hole.height += 1.f;
-            }
-
-            if (!drain_holes.empty()) {
-                out += string_printf(fmt, count);
-
-                // Store the layer height profile as a single space separated list.
-                for (size_t i = 0; i < drain_holes.size(); ++i)
-                    out += string_printf((i == 0 ? "%f %f %f %f %f %f %f %f" : " %f %f %f %f %f %f %f %f"),
-                                         drain_holes[i].pos(0),
-                                         drain_holes[i].pos(1),
-                                         drain_holes[i].pos(2),
-                                         drain_holes[i].normal(0),
-                                         drain_holes[i].normal(1),
-                                         drain_holes[i].normal(2),
-                                         drain_holes[i].radius,
-                                         drain_holes[i].height);
-
-                out += "\n";
-            }
-        }
-
-        if (!out.empty()) {
-            // Adds version header at the beginning:
-            //out = std::string("drain_holes_format_version=") + std::to_string(drain_holes_format_version) + std::string("\n") + out;
-
-            if (!mz_zip_writer_add_mem(&archive, SLA_DRAIN_HOLES_FILE.c_str(), static_cast<const void*>(out.data()), out.length(), mz_uint(MZ_DEFAULT_COMPRESSION))) {
-                add_error("Unable to add sla support points file to archive");
-                BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << ":" << __LINE__ << boost::format("Unable to add sla support points file to archive\n");
-                return false;
-            }
-        }
-        return true;
-    }*/
-
     bool _BBS_3MF_Exporter::_add_print_config_file_to_archive(mz_zip_archive& archive, const DynamicPrintConfig &config)
     {
         assert(is_decimal_separator_point());
@@ -8336,41 +7423,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
 #endif
         return file_path;
     }
-
-    // Writes a volume's texture displacement stack into the archive and points the volume's metadata at it.
-// The layer settings go in as JSON and each layer's texture as the image file it was loaded from, both
-// referenced by path - the same split EmbossShape makes for its SVG. The image deliberately stays out of
-// the XML: it is binary and routinely megabytes, and base64 in an attribute would bloat the one file
-// every reader has to parse just to list the objects.
-static void add_texture_displacement(std::stringstream &stream, const ModelVolume &volume, mz_zip_archive &archive,
-                                     const std::string &id)
-{
-    if (volume.texture_displacement_layers.empty())
-        return;
-
-    // A copy, because path_in_3mf is only meaningful inside the archive being written and the volume
-    // being exported is const (and may be saved again, elsewhere, with different paths).
-    std::vector<TextureDisplacementLayer> layers = volume.texture_displacement_layers;
-    for (TextureDisplacementLayer &layer : layers) {
-        layer.path_in_3mf.clear();
-        if (!layer.image_data || layer.image_data->empty())
-            continue;
-        // Always .png: the importer converts whatever the user picked (jpg, bmp, ...) to an 8-bit
-        // greyscale PNG, so image_data is PNG whatever layer.path happens to be named.
-        const std::string path = std::string(TEXTURE_DISPLACEMENT_DIR) + id + "_" + std::to_string(layer.slot) + ".png";
-        // No deflate: a PNG is already compressed, so a second pass only costs time.
-        if (mz_zip_writer_add_mem(&archive, path.c_str(), layer.image_data->data(), layer.image_data->size(),
-                                  MZ_NO_COMPRESSION))
-            layer.path_in_3mf = path;
-    }
-
-    const std::string json      = texture_displacement_layers_to_json(layers, volume.texture_displacement_options);
-    const std::string json_path = std::string(TEXTURE_DISPLACEMENT_DIR) + id + ".json";
-    if (!mz_zip_writer_add_mem(&archive, json_path.c_str(), json.data(), json.size(), MZ_DEFAULT_COMPRESSION))
-        return;
-    stream << "      <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << TEXTURE_DISPLACEMENT_KEY << "\" "
-           << VALUE_ATTR << "=\"" << xml_escape(json_path) << "\"/>\n";
-}
 
 bool _BBS_3MF_Exporter::_add_model_config_file_to_archive(mz_zip_archive& archive, const Model& model, PlateDataPtrs& plate_data_list, const ObjectToObjectDataMap &objects_data, const DynamicPrintConfig& config, int export_plate_idx, bool save_gcode, bool use_loaded_id)
     {
@@ -8492,16 +7544,6 @@ bool _BBS_3MF_Exporter::_add_model_config_file_to_archive(mz_zip_archive& archiv
                                 // Config serialization is C-style, not XML: escape active settings too, including tabs.
                                 stream << "      <" << METADATA_TAG << " "<< KEY_ATTR << "=\"" << stored_key << "\" " << VALUE_ATTR << "=\"" << xml_escape_double_quotes_attribute_value(value) << "\"/>\n";
                             }
-
-                            if (const std::optional<EmbossShape> &es = volume->emboss_shape; es.has_value()) {
-                                to_xml(stream, *es, *volume, archive, m_fullpath_sources);
-                            }
-
-                            add_texture_displacement(stream, *volume, archive, std::to_string(volume->id().id));
-                    
-                            if (const std::optional<TextConfiguration> &tc = volume->text_configuration;
-                                tc.has_value())
-                                TextConfigurationSerialization::to_xml(stream, *tc);
 
                             // stores mesh's statistics
                             const RepairedMeshErrors& stats = volume->mesh().stats().repaired_errors;
@@ -9967,345 +9009,5 @@ SaveObjectGaurd::~SaveObjectGaurd()
 {
     _BBS_Backup_Manager::get().pop_object_gaurd();
 }
-
-namespace{
-
-// Conversion with bidirectional map
-// F .. first, S .. second
-template<typename F, typename S>
-F bimap_cvt(const boost::bimap<F, S> &bmap, S s, const F & def_value) {
-    const auto &map = bmap.right;
-    auto found_item = map.find(s);
-
-    // only for back and forward compatibility
-    assert(found_item != map.end()); 
-    if (found_item == map.end())
-        return def_value;
-
-    return found_item->second;
-}
-
-template<typename F, typename S> 
-S bimap_cvt(const boost::bimap<F, S> &bmap, F f, const S &def_value)
-{
-    const auto &map = bmap.left;
-    auto found_item = map.find(f);
-
-    // only for back and forward compatibility
-    assert(found_item != map.end());
-    if (found_item == map.end())
-        return def_value;
-
-    return found_item->second;
-}
-
-} // namespace
-
-/// <summary>
-/// TextConfiguration serialization
-/// </summary>
-const TextConfigurationSerialization::TypeToName TextConfigurationSerialization::type_to_name =
-    boost::assign::list_of<TypeToName::relation>
-    (EmbossStyle::Type::file_path, "file_name")
-    (EmbossStyle::Type::wx_win_font_descr, "wxFontDescriptor_Windows")
-    (EmbossStyle::Type::wx_lin_font_descr, "wxFontDescriptor_Linux")
-    (EmbossStyle::Type::wx_mac_font_descr, "wxFontDescriptor_MacOsX");
-
-const TextConfigurationSerialization::HorizontalAlignToName TextConfigurationSerialization::horizontal_align_to_name =
-    boost::assign::list_of<HorizontalAlignToName::relation>
-    (FontProp::HorizontalAlign::left, "left")
-    (FontProp::HorizontalAlign::center, "center")
-    (FontProp::HorizontalAlign::right, "right");
-
-const TextConfigurationSerialization::VerticalAlignToName TextConfigurationSerialization::vertical_align_to_name =
-    boost::assign::list_of<VerticalAlignToName::relation>
-    (FontProp::VerticalAlign::top, "top")
-    (FontProp::VerticalAlign::center, "middle")
-    (FontProp::VerticalAlign::bottom, "bottom");
-
-
-void TextConfigurationSerialization::to_xml(std::stringstream &stream, const TextConfiguration &tc)
-{
-    stream << "   <" << TEXT_TAG << " ";
-
-    stream << TEXT_DATA_ATTR << "=\"" << xml_escape_double_quotes_attribute_value(tc.text) << "\" ";
-    // font item
-    const EmbossStyle &style = tc.style;
-    stream << STYLE_NAME_ATTR <<  "=\"" << xml_escape_double_quotes_attribute_value(style.name) << "\" ";
-    stream << FONT_DESCRIPTOR_ATTR << "=\"" << xml_escape_double_quotes_attribute_value(style.path) << "\" ";
-    constexpr std::string_view dafault_type{"undefined"};
-    std::string_view style_type = bimap_cvt(type_to_name, style.type, dafault_type);
-    stream << FONT_DESCRIPTOR_TYPE_ATTR << "=\"" << style_type << "\" ";
-
-    // font property
-    const FontProp &fp = tc.style.prop;
-    if (fp.char_gap.has_value())
-        stream << CHAR_GAP_ATTR << "=\"" << *fp.char_gap << "\" ";
-    if (fp.line_gap.has_value())
-        stream << LINE_GAP_ATTR << "=\"" << *fp.line_gap << "\" ";
-
-    stream << LINE_HEIGHT_ATTR << "=\"" << fp.size_in_mm << "\" ";
-    if (fp.boldness.has_value())
-        stream << BOLDNESS_ATTR << "=\"" << *fp.boldness << "\" ";
-    if (fp.skew.has_value())
-        stream << SKEW_ATTR << "=\"" << *fp.skew << "\" ";
-    if (fp.arc_radius.has_value())
-        stream << ARC_RADIUS_ATTR << "=\"" << *fp.arc_radius << "\" ";
-    if (fp.per_glyph)
-        stream << PER_GLYPH_ATTR << "=\"" << 1 << "\" ";
-    stream << HORIZONTAL_ALIGN_ATTR << "=\"" << bimap_cvt(horizontal_align_to_name, fp.align.first, dafault_type) << "\" ";
-    stream << VERTICAL_ALIGN_ATTR   << "=\"" << bimap_cvt(vertical_align_to_name,  fp.align.second, dafault_type) << "\" ";
-    if (fp.collection_number.has_value())
-        stream << COLLECTION_NUMBER_ATTR << "=\"" << *fp.collection_number << "\" ";
-    // font descriptor
-    if (fp.family.has_value())
-        stream << FONT_FAMILY_ATTR << "=\"" << *fp.family << "\" ";
-    if (fp.face_name.has_value())
-        stream << FONT_FACE_NAME_ATTR << "=\"" << *fp.face_name << "\" ";
-    if (fp.style.has_value())
-        stream << FONT_STYLE_ATTR << "=\"" << *fp.style << "\" ";
-    if (fp.weight.has_value())
-        stream << FONT_WEIGHT_ATTR << "=\"" << *fp.weight << "\" ";
-
-    stream << "/>\n"; // end TEXT_TAG
-}
-namespace {
-
-FontProp::HorizontalAlign read_horizontal_align(const char **attributes, unsigned int num_attributes, const TextConfigurationSerialization::HorizontalAlignToName& horizontal_align_to_name){
-    std::string horizontal_align_str = bbs_get_attribute_value_string(attributes, num_attributes, HORIZONTAL_ALIGN_ATTR);
-
-    // Back compatibility
-    // PS 2.6.0 do not have align
-    if (horizontal_align_str.empty())
-        return FontProp::HorizontalAlign::center;
-
-    // Back compatibility
-    // PS 2.6.1 store indices(0|1|2) instead of text for align
-    if (horizontal_align_str.length() == 1) {
-        int horizontal_align_int = 0;
-        if(boost::spirit::qi::parse(horizontal_align_str.c_str(), horizontal_align_str.c_str() + 1, boost::spirit::qi::int_, horizontal_align_int))
-            return static_cast<FontProp::HorizontalAlign>(horizontal_align_int);
-    }
-
-    return bimap_cvt(horizontal_align_to_name, std::string_view(horizontal_align_str), FontProp::HorizontalAlign::center);    
-}
-
-
-FontProp::VerticalAlign read_vertical_align(const char **attributes, unsigned int num_attributes, const TextConfigurationSerialization::VerticalAlignToName& vertical_align_to_name){
-    std::string vertical_align_str = bbs_get_attribute_value_string(attributes, num_attributes, VERTICAL_ALIGN_ATTR);
-
-    // Back compatibility
-    // PS 2.6.0 do not have align
-    if (vertical_align_str.empty())
-        return FontProp::VerticalAlign::center;
-
-    // Back compatibility
-    // PS 2.6.1 store indices(0|1|2) instead of text for align
-    if (vertical_align_str.length() == 1) {
-        int vertical_align_int = 0;
-        if(boost::spirit::qi::parse(vertical_align_str.c_str(), vertical_align_str.c_str() + 1, boost::spirit::qi::int_, vertical_align_int))
-            return static_cast<FontProp::VerticalAlign>(vertical_align_int);
-    }
-
-    return bimap_cvt(vertical_align_to_name, std::string_view(vertical_align_str), FontProp::VerticalAlign::center);
-}
-
-} // namespace
-
-std::optional<TextConfiguration> TextConfigurationSerialization::read(const char **attributes, unsigned int num_attributes)
-{
-    FontProp fp;
-    int char_gap = bbs_get_attribute_value_int(attributes, num_attributes, CHAR_GAP_ATTR);
-    if (char_gap != 0) fp.char_gap = char_gap;
-    int line_gap = bbs_get_attribute_value_int(attributes, num_attributes, LINE_GAP_ATTR); 
-    if (line_gap != 0) fp.line_gap = line_gap;
-    float boldness = bbs_get_attribute_value_float(attributes, num_attributes, BOLDNESS_ATTR);
-    if (std::fabs(boldness) > std::numeric_limits<float>::epsilon())
-        fp.boldness = boldness;
-    float skew = bbs_get_attribute_value_float(attributes, num_attributes, SKEW_ATTR);
-    if (std::fabs(skew) > std::numeric_limits<float>::epsilon())
-        fp.skew = skew;
-    float arc_radius = bbs_get_attribute_value_float(attributes, num_attributes, ARC_RADIUS_ATTR);
-    if (std::isfinite(arc_radius) && std::fabs(arc_radius) > std::numeric_limits<float>::epsilon())
-        fp.arc_radius = arc_radius;
-    int per_glyph = bbs_get_attribute_value_int(attributes, num_attributes, PER_GLYPH_ATTR);
-    if (per_glyph == 1) fp.per_glyph = true;
-
-    fp.align = FontProp::Align(
-        read_horizontal_align(attributes, num_attributes, horizontal_align_to_name),
-        read_vertical_align(attributes, num_attributes, vertical_align_to_name));
-
-    int collection_number = bbs_get_attribute_value_int(attributes, num_attributes, COLLECTION_NUMBER_ATTR);
-    if (collection_number > 0) fp.collection_number = static_cast<unsigned int>(collection_number);
-
-    fp.size_in_mm = bbs_get_attribute_value_float(attributes, num_attributes, LINE_HEIGHT_ATTR);
-
-    std::string family = bbs_get_attribute_value_string(attributes, num_attributes, FONT_FAMILY_ATTR);
-    if (!family.empty()) fp.family = family;
-    std::string face_name = bbs_get_attribute_value_string(attributes, num_attributes, FONT_FACE_NAME_ATTR);
-    if (!face_name.empty()) fp.face_name = face_name;
-    std::string style = bbs_get_attribute_value_string(attributes, num_attributes, FONT_STYLE_ATTR);
-    if (!style.empty()) fp.style = style;
-    std::string weight = bbs_get_attribute_value_string(attributes, num_attributes, FONT_WEIGHT_ATTR);
-    if (!weight.empty()) fp.weight = weight;
-
-    std::string style_name = bbs_get_attribute_value_string(attributes, num_attributes, STYLE_NAME_ATTR);
-    std::string font_descriptor = bbs_get_attribute_value_string(attributes, num_attributes, FONT_DESCRIPTOR_ATTR);
-    std::string type_str = bbs_get_attribute_value_string(attributes, num_attributes, FONT_DESCRIPTOR_TYPE_ATTR);
-    EmbossStyle::Type type = bimap_cvt(type_to_name, std::string_view{type_str}, EmbossStyle::Type::undefined);
-
-    std::string text = bbs_get_attribute_value_string(attributes, num_attributes, TEXT_DATA_ATTR);
-    EmbossStyle es{style_name, std::move(font_descriptor), type, std::move(fp)};
-    return TextConfiguration{std::move(es), std::move(text)};
-}
-
-EmbossShape TextConfigurationSerialization::read_old(const char **attributes, unsigned int num_attributes)
-{
-    EmbossShape es;
-    std::string fix_tr_mat_str = bbs_get_attribute_value_string(attributes, num_attributes, TRANSFORM_ATTR);
-    if (!fix_tr_mat_str.empty())
-        es.fix_3mf_tr = bbs_get_transform_from_3mf_specs_string(fix_tr_mat_str);
-
-
-    if (bbs_get_attribute_value_int(attributes, num_attributes, USE_SURFACE_ATTR) == 1)
-        es.projection.use_surface = true;
-
-    es.projection.depth = bbs_get_attribute_value_float(attributes, num_attributes, DEPTH_ATTR);
-
-    int use_surface = bbs_get_attribute_value_int(attributes, num_attributes, USE_SURFACE_ATTR);
-    if (use_surface == 1)
-        es.projection.use_surface = true;
-
-    return es;
-}
-
-namespace {
-Transform3d create_fix(const std::optional<Transform3d> &prev, const ModelVolume &volume)
-{
-    // IMPROVE: check if volume was modified (translated, rotated OR scaled)
-    // when no change do not calculate transformation only store original fix matrix
-
-    // Create transformation used after load actual stored volume
-    // Orca: do not bake volume transformation into meshes
-    // const Transform3d &actual_trmat = volume.get_matrix();
-    const Transform3d& actual_trmat = Transform3d::Identity();
-
-    const auto &vertices = volume.mesh().its.vertices;
-    Vec3d       min      = actual_trmat * vertices.front().cast<double>();
-    Vec3d       max      = min;
-    for (const Vec3f &v : vertices) {
-        Vec3d vd = actual_trmat * v.cast<double>();
-        for (size_t i = 0; i < 3; ++i) {
-            if (min[i] > vd[i])
-                min[i] = vd[i];
-            if (max[i] < vd[i])
-                max[i] = vd[i];
-        }
-    }
-    Vec3d       center     = (max + min) / 2;
-    Transform3d post_trmat = Transform3d::Identity();
-    post_trmat.translate(center);
-
-    Transform3d fix_trmat = actual_trmat.inverse() * post_trmat;
-    if (!prev.has_value())
-        return fix_trmat;
-
-    // check whether fix somehow differ previous
-    if (fix_trmat.isApprox(Transform3d::Identity(), 1e-5))
-        return *prev;
-
-    return *prev * fix_trmat;
-}
-
-bool to_xml(std::stringstream &stream, const EmbossShape::SvgFile &svg, const ModelVolume &volume, mz_zip_archive &archive, bool export_full_path)
-{
-    if (svg.path_in_3mf.empty())
-        return true; // EmbossedText OR unwanted store .svg file into .3mf (protection of copyRight)
-
-    if (!svg.path.empty()) {
-        auto file_path =get_dealed_platform_path(svg.path);
-        std::string input_file = xml_escape(export_full_path ? svg.path : file_path.filename().string());
-        stream << SVG_FILE_PATH_ATTR << "=\"" << xml_escape_double_quotes_attribute_value(input_file) << "\" ";
-    }
-    stream << SVG_FILE_PATH_IN_3MF_ATTR << "=\"" << xml_escape_double_quotes_attribute_value(svg.path_in_3mf) << "\" ";
-
-    std::shared_ptr<std::string> file_data = svg.file_data;
-    assert(file_data != nullptr);
-    if (file_data == nullptr && !svg.path.empty()) file_data = read_from_disk(svg.path);
-    if (file_data == nullptr) {
-        BOOST_LOG_TRIVIAL(warning) << "Can't write SVG file no filedata";
-        return false;
-    }
-    const std::string &file_data_str = *file_data; 
-
-    return mz_zip_writer_add_mem(&archive, svg.path_in_3mf.c_str(), 
-        (const void *) file_data_str.c_str(), file_data_str.size(), MZ_DEFAULT_COMPRESSION);
-}
-
-} // namespace
-
-void to_xml(std::stringstream &stream, const EmbossShape &es, const ModelVolume &volume, mz_zip_archive &archive, bool export_full_path)
-{
-    stream << "   <" << SHAPE_TAG << " ";
-    if (es.svg_file.has_value())
-        if (!to_xml(stream, *es.svg_file, volume, archive, export_full_path)) {
-            BOOST_LOG_TRIVIAL(warning) << "Can't write SVG file defiden embossed shape into 3mf";
-        }
-
-    stream << SHAPE_SCALE_ATTR << "=\"" << es.scale << "\" ";
-
-    if (!es.final_shape.is_healed)
-        stream << UNHEALED_ATTR << "=\"" << 1 << "\" ";
-
-    // projection
-    const EmbossProjection &p = es.projection;
-    stream << DEPTH_ATTR << "=\"" << p.depth << "\" ";
-    if (p.use_surface)
-        stream << USE_SURFACE_ATTR << "=\"" << 1 << "\" ";
-    
-    // FIX of baked transformation
-    Transform3d fix = create_fix(es.fix_3mf_tr, volume);
-    stream << TRANSFORM_ATTR << "=\"";
-    _BBS_3MF_Exporter::add_transformation(stream, fix);
-    stream << "\" ";
-
-    stream << "/>\n"; // end SHAPE_TAG    
-}
-
-std::optional<EmbossShape> read_emboss_shape(const char **attributes, unsigned int num_attributes) {    
-    double scale = bbs_get_attribute_value_float(attributes, num_attributes, SHAPE_SCALE_ATTR);
-    int unhealed = bbs_get_attribute_value_int(attributes, num_attributes, UNHEALED_ATTR);
-    bool is_healed = unhealed != 1;
-
-    EmbossProjection projection;
-    projection.depth = bbs_get_attribute_value_float(attributes, num_attributes, DEPTH_ATTR);
-    if (is_approx(projection.depth, 0.))
-        projection.depth = 10.;
-
-    int use_surface  = bbs_get_attribute_value_int(attributes, num_attributes, USE_SURFACE_ATTR);
-    if (use_surface == 1)
-        projection.use_surface = true;     
-
-    std::optional<Transform3d> fix_tr_mat;
-    std::string fix_tr_mat_str = bbs_get_attribute_value_string(attributes, num_attributes, TRANSFORM_ATTR);
-    if (!fix_tr_mat_str.empty()) { 
-        fix_tr_mat = bbs_get_transform_from_3mf_specs_string(fix_tr_mat_str);
-    }
-
-    std::string file_path = bbs_get_attribute_value_string(attributes, num_attributes, SVG_FILE_PATH_ATTR);
-    std::string file_path_3mf = bbs_get_attribute_value_string(attributes, num_attributes, SVG_FILE_PATH_IN_3MF_ATTR);
-
-    // MayBe: store also shapes to not store svg
-    // But be carefull curve will be lost -> scale will not change sampling
-    // shapes could be loaded from SVG
-    ExPolygonsWithIds shapes; 
-    // final shape could be calculated from shapes
-    HealedExPolygons final_shape;
-    final_shape.is_healed = is_healed;
-
-    EmbossShape::SvgFile svg{file_path, file_path_3mf};
-    return EmbossShape{std::move(shapes), std::move(final_shape), scale, std::move(projection), std::move(fix_tr_mat), std::move(svg)};
-}
-
 
 } // namespace Slic3r
