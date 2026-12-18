@@ -90,6 +90,7 @@ set(lisbslic3r_sources
     BuildVolume.hpp
     calib.cpp
     calib.hpp
+    CalibTypes.hpp
     Circle.cpp
     Circle.hpp
     ClipperUtils.cpp
@@ -128,6 +129,7 @@ set(lisbslic3r_sources
     ExtrusionEntityCollection.hpp
     ExtrusionEntity.cpp
     ExtrusionEntity.hpp
+    ExtrusionProcessor.hpp
     ExtrusionSimulator.cpp
     ExtrusionSimulator.hpp
     FaceDetector.cpp
@@ -186,12 +188,15 @@ set(lisbslic3r_sources
     FilamentMixer.cpp
     FilamentMixer.hpp
     FilamentMixerModel.hpp
+    FilamentTempType.cpp
+    FilamentTempType.hpp
     ColorDecomposeRecipe.cpp
     ColorDecomposeRecipe.hpp
     Flow.cpp
     Flow.hpp
     FlushVolCalc.cpp
     FlushVolCalc.hpp
+    FuzzySkinConfig.hpp
     Format/3mf.cpp
     Format/3mf.hpp
     Format/AMF.cpp
@@ -220,7 +225,6 @@ set(lisbslic3r_sources
     GCode/AvoidCrossingPerimeters.hpp
     GCode/BeltBackTransform.cpp
     GCode/BeltBackTransform.hpp
-    GCode/MachineFrameTransform.cpp
     GCode/MachineFrameTransform.hpp
     GCode/BeltKinematics.cpp
     GCode/BeltKinematics.hpp
@@ -246,7 +250,6 @@ set(lisbslic3r_sources
     GCode/GCodeStatistics.hpp
     GCode/ElegooGCodeProcessorHelper.cpp
     GCode.hpp
-    GCode/PchipInterpolatorHelper.cpp
     GCode/PchipInterpolatorHelper.hpp
     GCode/PressureEqualizer.cpp
     GCode/PressureEqualizer.hpp
@@ -292,6 +295,7 @@ set(lisbslic3r_sources
     Geometry/Bicubic.hpp
     Geometry/Circle.cpp
     Geometry/Circle.hpp
+    Geometry/ColoredLine.hpp
     Geometry/ConvexHull.cpp
     Geometry/ConvexHull.hpp
     Geometry.cpp
@@ -299,6 +303,10 @@ set(lisbslic3r_sources
     Geometry.hpp
     Geometry/MedialAxis.cpp
     Geometry/MedialAxis.hpp
+    Geometry/PchipInterpolatorHelper.cpp
+    Geometry/PchipInterpolatorHelper.hpp
+    Geometry/PolygonsPointIndex.hpp
+    Geometry/PolygonsSegmentIndex.hpp
     Geometry/Voronoi.cpp
     Geometry/Voronoi.hpp
     Geometry/VoronoiOffset.cpp
@@ -329,6 +337,8 @@ set(lisbslic3r_sources
     Line.hpp
     LocalesUtils.cpp
     LocalesUtils.hpp
+    MachineFrameTransform.cpp
+    MachineFrameTransform.hpp
     MarchingSquares.hpp
     MD5.cpp
     MD5.hpp
@@ -388,6 +398,7 @@ set(lisbslic3r_sources
     PresetCacheFormat.hpp
     Preset.cpp
     Preset.hpp
+    PresetVendorInstall.cpp
     PrincipalComponents2D.cpp
     PrincipalComponents2D.hpp
     ProfileLibrary.cpp
@@ -415,6 +426,9 @@ set(lisbslic3r_sources
     ShortEdgeCollapse.hpp
     ShortestPath.cpp
     ShortestPath.hpp
+    ShortestPath2D.cpp
+    ShortestPath2D.hpp
+    ShortestPathInternal.hpp
     SlicesToTriangleMesh.cpp
     SlicesToTriangleMesh.hpp
     SlicingAdaptive.cpp
@@ -452,10 +466,14 @@ set(lisbslic3r_sources
     Tesselate.hpp
     Thread.cpp
     Thread.hpp
+    ThumbnailConfig.cpp
+    ThumbnailConfig.hpp
     Time.cpp
     Time.hpp
     Timer.cpp
     Timer.hpp
+    ToolOrderUtils.cpp
+    ToolOrderUtils.hpp
     TriangleMesh.cpp
     TriangleMesh.hpp
     TriangleMeshSlicer.cpp
@@ -479,7 +497,6 @@ set(lisbslic3r_sources
     MultiNozzleUtils.hpp
     MultiNozzleUtils.cpp
     GCode/ToolOrderUtils.hpp
-    GCode/ToolOrderUtils.cpp
     FlushVolPredictor.hpp
     FlushVolPredictor.cpp
 )

@@ -9,6 +9,7 @@
 #include <memory>
 #define calib_pressure_advance_dd
 
+#include "CalibTypes.hpp"
 #include "GCodeWriter.hpp"
 #include "PrintConfig.hpp"
 #include "BoundingBox.hpp"
@@ -20,53 +21,6 @@ class GCode;
 class Model;
 class ModelObject;
 class PresetCollection;
-
-enum class CalibMode : int {
-    Calib_None = 0,
-    Calib_PA_Line,
-    Calib_PA_Pattern,
-    Calib_PA_Tower,
-    Calib_Auto_PA_Line,
-    Calib_Flow_Rate,
-    Calib_Temp_Tower,
-    Calib_Vol_speed_Tower,
-    Calib_VFA_Tower,
-    Calib_Retraction_tower,
-    Calib_Input_shaping_freq,
-    Calib_Input_shaping_damp,
-    Calib_Cornering
-};
-
-enum class CalibState { Start = 0, Preset, Calibration, CoarseSave, FineCalibration, Save, Finish };
-
-struct Calib_Params
-{
-    Calib_Params() : mode(CalibMode::Calib_None){};
-    // 0-based filament the test prints with, and the extruder printing it.
-    int filament_id = 0;
-    int extruder_id = 0;
-    double    start = 0.0, end = 1.0, step = 0.1;
-    bool      print_numbers = false;
-    double freqStartX = 0.0, freqEndX = 1.0, freqStartY = 0.0, freqEndY = 1.0;
-    int test_model = 0;
-    std::string shaper_type;
-    std::vector<double> accelerations;
-    std::vector<double> speeds;
-    // Resolved layer height for the VFA tower (0 = auto: nozzle_diameter / 2). Each speed block is a
-    // fixed number of layers tall, so this also determines the physical block height / tower height.
-    double vfa_layer_height = 0.0;
-    // Scale the calibration model to the nozzle diameter and set the layer height accordingly (temp tower / VFA).
-    // When false the 0.4 mm / 0.2 mm reference model is printed as-is.
-    bool nozzle_based_resize = true;
-
-    CalibMode mode;
-};
-
-// Number of printed layers per speed block in the VFA tower. The base model has 5 mm blocks designed
-// for a 0.2 mm layer height (0.4 mm nozzle), i.e. 25 layers per block.
-static constexpr int vfa_layers_per_block = 25;
-static constexpr double vfa_base_block_height = 5.0;
-static constexpr double vfa_base_nozzle_diameter = 0.4;
 
 // ---- Rules of the Calibration menu's dialogs, shared with automation ----------------------------
 
@@ -81,13 +35,11 @@ Calib_Params calib_default_params(CalibMode mode, const DynamicPrintConfig& prin
 
 // A temperature tower's start and end, as its dialog takes them when a field loses focus: brought into
 // the range a tower is made for, then rounded down to the tower's blocks.
-inline constexpr double kCalibTempMin = 155., kCalibTempMax = 500., kCalibTempBlock = 5.;
 double clamp_calib_temp(double temperature);
 double round_calib_temp(double temperature);
 
 // The first rule of its dialog that `params` breaks for its mode on `printer`, in the order the dialog
 // checks them. Each dialog shows its own message for the error.
-enum class CalibParamsError { None, Range, Damping, AccelBelowSpeed, BeltMethod };
 CalibParamsError check_calib_params(const Calib_Params& params, const DynamicPrintConfig& printer);
 
 // The cornering test's largest accepted end value, and the one above which its dialog warns of layer
@@ -98,24 +50,6 @@ std::pair<double, double> cornering_end_limits(const DynamicPrintConfig& printer
 // only the ranges it was embossed for have one, so the file may not exist.
 std::string belt_temp_tower_asset(const Calib_Params& params);
 
-// How a VFA tower's end speed fits the filament's maximum volumetric speed. The slicer caps the outer
-// wall speed there, so the blocks above the cap would all print at one speed.
-struct VfaSpeedFit
-{
-    enum Kind {
-        Fits,
-        ReducedLayerHeight, // a smaller layer height reaches the end speed: print at layer_height
-        LoweredEnd,         // even the smallest one does not: print at layer_height up to end
-        Clamped,            // not adjusted: the upper blocks print at speed_limit
-    };
-    Kind   kind          = Fits;
-    double max_vol_speed = 0.; // the filament's limit, mm³/s
-    double default_lh    = 0.; // the layer height the tower prints at unadjusted
-    double speed_limit   = 0.; // the outer wall speed the limit allows at default_lh
-    double layer_height  = 0.;
-    double end           = 0.;
-};
-
 // The layer heights of the process presets compatible with the printer, within its layer height limits,
 // smallest first: what VFA's auto-adjust may lower the layer height to.
 std::vector<double> vfa_candidate_layer_heights(const PresetCollection& prints, const DynamicPrintConfig& printer, int extruder_id);
@@ -125,128 +59,6 @@ std::vector<double> vfa_candidate_layer_heights(const PresetCollection& prints, 
 // the end speed lowered to a step multiple it reaches; otherwise, or without candidates, Clamped.
 VfaSpeedFit fit_vfa_speed(const Calib_Params& params, const DynamicPrintConfig& printer, const DynamicPrintConfig& print,
                           const DynamicPrintConfig& filament, bool auto_adjust, const std::vector<double>& candidate_layer_heights);
-
-enum FlowRatioCalibrationType {
-    COMPLETE_CALIBRATION = 0,
-    FINE_CALIBRATION,
-};
-
-class X1CCalibInfos
-{
-public:
-    struct X1CCalibInfo
-    {
-        int         extruder_id = 0;
-        int         tray_id;
-        int         ams_id = 0;
-        int         slot_id = 0;
-        int         bed_temp;
-        ExtruderType        extruder_type{ExtruderType::etDirectDrive};
-        NozzleVolumeType    nozzle_volume_type = NozzleVolumeType::nvtStandard;
-        int         nozzle_temp;
-        float       nozzle_diameter;
-        std::string filament_id;
-        std::string setting_id;
-        float       max_volumetric_speed;
-        float       flow_rate = 0.98f; // for flow ratio
-    };
-
-    std::vector<X1CCalibInfo> calib_datas;
-    CalibMode                 cali_mode{ CalibMode::Calib_None };
-};
-
-class CaliPresetInfo
-{
-public:
-    int         tray_id;
-    int         extruder_id = 0;
-    NozzleVolumeType nozzle_volume_type{nvtStandard};
-    BedType     bed_type{btDefault};
-    float       nozzle_diameter;
-    int         nozzle_pos_id{-1};
-    std::string nozzle_sn;
-    std::string filament_id;
-    std::string setting_id;
-    std::string name;
-};
-
-struct PrinterCaliInfo
-{
-    std::string                 dev_id;
-    bool                        cali_finished = true;
-    float                       cache_flow_ratio;
-    std::vector<CaliPresetInfo> selected_presets;
-    FlowRatioCalibrationType    cache_flow_rate_calibration_type = FlowRatioCalibrationType::COMPLETE_CALIBRATION;
-};
-
-class PACalibResult
-{
-public:
-    enum CalibResult {
-        CALI_RESULT_SUCCESS = 0,
-        CALI_RESULT_PROBLEM = 1,
-        CALI_RESULT_FAILED  = 2,
-    };
-    int         extruder_id = 0;
-    NozzleVolumeType nozzle_volume_type;
-    int         tray_id = 0;
-    int         ams_id = 0;
-    int         slot_id = 0;
-    int         cali_idx = -1;
-    int         nozzle_pos_id = -1; //-1 means no nozzle pos
-    float       nozzle_diameter;
-    std::string nozzle_sn;
-    std::string filament_id;
-    std::string setting_id;
-    std::string name;
-    float       k_value    = 0.0;
-    float       n_coef     = 0.0;
-    int         confidence = -1; // 0: success  1: uncertain  2: failed
-};
-
-struct PACalibIndexInfo
-{
-    int         extruder_id = 0;
-    NozzleVolumeType nozzle_volume_type;
-    int         tray_id = 0;
-    int         ams_id = 0;
-    int         slot_id = 0;
-    int         cali_idx = -1; // -1 means default
-    int         nozzle_pos_id = -1; //-1 means no nozzle pos
-    float       nozzle_diameter;
-    std::string nozzle_sn;
-    std::string filament_id;
-};
-
-struct PACalibExtruderInfo
-{
-    int              extruder_id = 0;
-    NozzleVolumeType nozzle_volume_type;
-    int              nozzle_pos_id = -1; //-1 means no nozzle pos
-    float            nozzle_diameter;
-    std::string      nozzle_sn;
-    std::string      filament_id = "";
-    bool             use_extruder_id{true};
-    bool             use_nozzle_volume_type{true};
-};
-
-struct PACalibTabInfo
-{
-    float pa_calib_tab_nozzle_dia;
-    int   extruder_id;
-    NozzleVolumeType nozzle_volume_type;
-};
-
-class FlowRatioCalibResult
-{
-public:
-    int         tray_id;
-    float       nozzle_diameter;
-    std::string filament_id;
-    std::string setting_id;
-    float       flow_ratio;
-    int         confidence; // 0: success  1: uncertain  2: failed
-};
 
 struct DrawBoxOptArgs
 {

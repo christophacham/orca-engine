@@ -7,12 +7,11 @@
 #include "libslic3r/Point.hpp"
 #include "libslic3r/Polygon.hpp"
 #include "libslic3r/Polyline.hpp"
+#include "libslic3r/FuzzySkinConfig.hpp"
 #include "libslic3r/libslic3r.h"
 #include <cstddef>
 #include <optional>
 #include <vector>
-
-namespace Slic3r { struct FuzzySkinConfig; }
 
 namespace Slic3r::PreciseSeam::detail {
 

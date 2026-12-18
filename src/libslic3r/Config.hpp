@@ -43,6 +43,50 @@
 // cereal::base_class, whose registration machinery lives in polymorphic.hpp.
 #include <cereal/types/polymorphic.hpp>
 
+// BBS: JSON metadata keys shared by ConfigBase::load_from_json/save_to_json and Preset
+#define BBL_JSON_KEY_VERSION        "version"
+#define BBL_JSON_KEY_IS_CUSTOM      "is_custom_defined"
+#define BBL_JSON_KEY_URL            "url"
+#define BBL_JSON_KEY_NAME           "name"
+#define BBL_JSON_KEY_DESCRIPTION    "description"
+#define BBL_JSON_KEY_FORCE_UPDATE   "force_update"
+#define BBL_JSON_KEY_MACHINE_MODEL_LIST     "machine_model_list"
+#define BBL_JSON_KEY_PROCESS_LIST   "process_list"
+#define BBL_JSON_KEY_SUB_PATH       "sub_path"
+#define BBL_JSON_KEY_FILAMENT_LIST  "filament_list"
+#define BBL_JSON_KEY_MACHINE_LIST   "machine_list"
+#define BBL_JSON_KEY_TYPE           "type"
+#define BBL_JSON_KEY_FROM           "from"
+#define BBL_JSON_KEY_SETTING_ID     "setting_id"
+#define BBL_JSON_KEY_BASE_ID        "base_id"
+#define BBL_JSON_KEY_USER_ID        "user_id"
+#define BBL_JSON_KEY_FILAMENT_ID    "filament_id"
+#define UNKNOWN_FILAMENT_ID         "__unknown__"
+#define ORCA_JSON_KEY_UPDATE_TIME    "updated_time"
+#define ORCA_JSON_KEY_CREATED_TIME    "created_time"
+#define BBL_JSON_KEY_INHERITS       "inherits"
+#define BBL_JSON_KEY_INCLUDES       "include"
+#define BBL_JSON_KEY_INSTANTIATION  "instantiation"
+#define BBL_JSON_KEY_NOZZLE_DIAMETER            "nozzle_diameter"
+#define BBL_JSON_KEY_PRINTER_TECH                 "machine_tech"
+#define BBL_JSON_KEY_FAMILY                     "family"
+#define BBL_JSON_KEY_BED_MODEL                  "bed_model"
+#define BBL_JSON_KEY_BED_TEXTURE                "bed_texture"
+#define BBL_JSON_KEY_IMAGE_BED_TYPE             "image_bed_type"
+#define BBL_JSON_KEY_BOTTOM_TEXTURE_END_NAME    "bottom_texture_end_name"
+#define BBL_JSON_KEY_USE_DOUBLE_EXTRUDER_DEFAULT_TEXTURE  "use_double_extruder_default_texture"
+#define BBL_JSON_KEY_BOTTOM_TEXTURE_RECT        "bottom_texture_rect"
+#define BBL_JSON_KEY_BOTTOM_TEXTURE_RECT_LONGER  "bottom_texture_rect_longer"
+#define BBL_JSON_KEY_MIDDLE_TEXTURE_RECT        "middle_texture_rect"
+
+#define BBL_JSON_KEY_HOTEND_MODEL               "hotend_model"
+#define BBL_JSON_KEY_DEFAULT_MATERIALS          "default_materials"
+#define BBL_JSON_KEY_NOT_SUPPORT_BED_TYPE       "not_support_bed_type"
+#define BBL_JSON_KEY_MODEL_ID                   "model_id"
+
+// Orca extension
+#define ORCA_JSON_KEY_RENAMED_FROM              "renamed_from"
+
 namespace Slic3r {
     struct FloatOrPercent
     {

@@ -8,7 +8,6 @@
 #include "libslic3r.h"
 #include "ExPolygon.hpp"
 #include "Line.hpp"
-#include "TriangleMesh.hpp"
 #include "Surface.hpp"
 #include <string>
 #include <cstddef>

@@ -9,7 +9,7 @@
 #include <vector>
 #include <string>
 #include <map>
-#include "PchipInterpolatorHelper.hpp"
+#include "../Geometry/PchipInterpolatorHelper.hpp"
 
 /**
  * @class AdaptivePAInterpolator

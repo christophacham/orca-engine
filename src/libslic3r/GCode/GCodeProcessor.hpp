@@ -14,7 +14,7 @@
 #include "libslic3r/CustomGCode.hpp"
 #include "libslic3r/MultiNozzleUtils.hpp"
 #include "libslic3r/GCode/ExclusionVolumePathCheck.hpp"
-#include "libslic3r/GCode/MachineFrameTransform.hpp"
+#include "libslic3r/MachineFrameTransform.hpp"
 
 #include <cstddef>
 #include <cassert>

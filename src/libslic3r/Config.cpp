@@ -5,7 +5,6 @@
 #include "I18N.hpp"
 #include "Utils.hpp"
 #include "LocalesUtils.hpp"
-#include "Preset.hpp"
 
 #include <algorithm>
 #include <assert.h>

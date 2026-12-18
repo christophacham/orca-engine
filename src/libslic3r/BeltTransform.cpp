@@ -1,5 +1,5 @@
 #include "BeltTransform.hpp"
-#include "GCode/MachineFrameTransform.hpp"
+#include "MachineFrameTransform.hpp"
 #include "Model.hpp"
 #include "BoundingBox.hpp"
 #include "Config.hpp"

@@ -12,7 +12,7 @@
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/algorithm/string/trim.hpp>
 #include "I18N.hpp"
-#include "GCode/PchipInterpolatorHelper.hpp"
+#include "Geometry/PchipInterpolatorHelper.hpp"
 #include "LocalesUtils.hpp"
 
 namespace Slic3r {
