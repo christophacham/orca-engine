@@ -21,8 +21,18 @@ set(LIBNEST2D_SRCFILES
     src/libnest2d.cpp
     )
 
-add_library(libnest2d STATIC ${LIBNEST2D_SRCFILES})
+# Header-only interface for libslic3r sub-libraries below slic3r_arrange
+# (e.g., MinAreaBoundingBox, MeshSplitImpl, TreeSupport) without creating a
+# link cycle with the compiled libnest2d archive.
+add_library(libnest2d_headers INTERFACE)
+target_include_directories(libnest2d_headers SYSTEM INTERFACE ${CMAKE_CURRENT_LIST_DIR}/include)
+target_link_libraries(libnest2d_headers INTERFACE NLopt::nlopt TBB::tbb Boost::boost)
+target_compile_definitions(libnest2d_headers INTERFACE
+    LIBNEST2D_THREADING_tbb
+    LIBNEST2D_STATIC
+    LIBNEST2D_OPTIMIZER_nlopt
+    LIBNEST2D_GEOMETRIES_libslic3r
+)
 
-target_include_directories(libnest2d SYSTEM PUBLIC ${CMAKE_CURRENT_LIST_DIR}/include)
-target_link_libraries(libnest2d PUBLIC NLopt::nlopt TBB::tbb Boost::boost libslic3r)
-target_compile_definitions(libnest2d PUBLIC LIBNEST2D_THREADING_tbb LIBNEST2D_STATIC LIBNEST2D_OPTIMIZER_nlopt LIBNEST2D_GEOMETRIES_libslic3r)
+add_library(libnest2d STATIC ${LIBNEST2D_SRCFILES})
+target_link_libraries(libnest2d PUBLIC libnest2d_headers slic3r_geometry)
