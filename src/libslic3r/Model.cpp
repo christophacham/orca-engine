@@ -1,13 +1,9 @@
 #include "Model.hpp"
 #include "FilamentMixer.hpp"
 #include "calib.hpp"
-#include "Format/STEP.hpp"
 #include "TriangleMesh.hpp"
 #include "Semver.hpp"
-#include "Format/OBJ.hpp"
 #include "Config.hpp"
-#include "Format/STL.hpp"
-#include "Format/objparser.hpp"
 #include "CustomGCode.hpp"
 #include "PrintConfig.hpp"
 #include "ObjectID.hpp"
@@ -29,8 +25,6 @@
 #include "MaterialType.hpp"
 #include "Tesselate.hpp"
 
-#include "Format/AMF.hpp"
-#include "Format/bbs_3mf.hpp"
 // BBS
 #include "FaceDetector.hpp"
 
@@ -39,6 +33,7 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cassert>
 #include <cstdlib>
@@ -212,250 +207,62 @@ void Model::update_links_bottom_up_recursive()
 	}
 }
 
+namespace {
+
+std::atomic<void (*)(ModelObject &)> g_model_save_object_mesh{nullptr};
+std::atomic<void (*)(ModelObject &)> g_model_delete_object_mesh{nullptr};
+std::atomic<void (*)(Model &, bool)> g_model_remove_backup{nullptr};
+std::atomic<void (*)(ModelObject &)> g_model_push_object_guard{nullptr};
+std::atomic<void (*)()>              g_model_pop_object_guard{nullptr};
+
+} // namespace
+
+void set_model_backup_hooks(const ModelBackupHooks &hooks)
+{
+    g_model_save_object_mesh.store(hooks.save_object_mesh, std::memory_order_release);
+    g_model_delete_object_mesh.store(hooks.delete_object_mesh, std::memory_order_release);
+    g_model_remove_backup.store(hooks.remove_backup, std::memory_order_release);
+    g_model_push_object_guard.store(hooks.push_object_guard, std::memory_order_release);
+    g_model_pop_object_guard.store(hooks.pop_object_guard, std::memory_order_release);
+}
+
+void model_save_object_mesh(ModelObject &object)
+{
+    if (auto *fn = g_model_save_object_mesh.load(std::memory_order_acquire))
+        fn(object);
+}
+
+void model_delete_object_mesh(ModelObject &object)
+{
+    if (auto *fn = g_model_delete_object_mesh.load(std::memory_order_acquire))
+        fn(object);
+}
+
+void model_remove_backup(Model &model, bool remove_all)
+{
+    if (auto *fn = g_model_remove_backup.load(std::memory_order_acquire))
+        fn(model, remove_all);
+}
+
+void model_push_object_guard(ModelObject &object)
+{
+    if (auto *fn = g_model_push_object_guard.load(std::memory_order_acquire))
+        fn(object);
+}
+
+void model_pop_object_guard()
+{
+    if (auto *fn = g_model_pop_object_guard.load(std::memory_order_acquire))
+        fn();
+}
+
 Model::~Model()
 {
     this->clear_objects();
     this->clear_materials();
     // BBS: clear backup dir of temparary model
     if (!backup_path.empty())
-        Slic3r::remove_backup(*this, true);
-}
-
-Model Model::read_from_step(const std::string&                                      input_file,
-                            LoadStrategy                                            options,
-                            ImportStepProgressFn                                    stepFn,
-                            StepIsUtf8Fn                                            stepIsUtf8Fn,
-                            std::function<int(Slic3r::Step&, double&, double&, bool&)>     step_mesh_fn,
-                            double                                                  linear_deflection,
-                            double                                                  angle_deflection,
-                            bool                                                   is_split_compound)
-{
-    Model model;
-    bool result = false;
-    bool is_cb_cancel = false;
-    Step::Step_Status status;
-    Step step_file(input_file, stepFn);
-    step_file.set_keep_original_names(options & LoadStrategy::KeepOriginalNames);
-    // A geometry-import dialog can enable names after load, so collect them for that path too.
-    status = step_file.load(step_file.keep_original_names() || (options & LoadStrategy::AssembleParts));
-    if(status != Step::Step_Status::LOAD_SUCCESS) {
-        goto _finished;
-    }
-    if (step_mesh_fn) {
-        if (step_mesh_fn(step_file, linear_deflection, angle_deflection, is_split_compound) == -1) {
-            status = Step::Step_Status::CANCEL;
-            goto _finished;
-        }
-    }
-    
-    // The callback may have changed the name preference after inspecting the CAD document.
-    status = step_file.mesh(&model, is_cb_cancel, is_split_compound, linear_deflection, angle_deflection,
-                           step_file.keep_original_names());
-
-_finished:
-
-    switch (status){
-        case Step::Step_Status::CANCEL: {
-            Model empty_model;
-            return empty_model;
-        }
-        case Step::Step_Status::LOAD_ERROR:
-            throw Slic3r::RuntimeError(_L("Loading of a model file failed."));
-        case Step::Step_Status::MESH_ERROR:
-            throw Slic3r::RuntimeError(_L("Meshing of a model file failed or no valid shape."));
-        default:
-            break;
-    }
-
-    if (model.objects.empty())
-        throw Slic3r::RuntimeError(_L("The supplied file couldn\'t be read because it\'s empty."));
-
-    for (ModelObject *o : model.objects)
-        o->input_file = input_file;
-
-    if (options & LoadStrategy::AddDefaultInstances)
-        model.add_default_instances();
-
-    return model;
-}
-
-// BBS: add part plate related logic
-// BBS: backup & restore
-// Loading model from a file, it may be a simple geometry file as STL or OBJ, however it may be a project file as well.
-Model Model::read_from_file(const std::string&                                  input_file,
-                            DynamicPrintConfig*                                 config,
-                            ConfigSubstitutionContext*                          config_substitutions,
-                            LoadStrategy                                        options,
-                            PlateDataPtrs*                                      plate_data,
-                            std::vector<Preset*>*                               project_presets,
-                            bool                                                *is_xxx,
-                            Semver*                                             file_version,
-                            Import3mfProgressFn                                 proFn,
-                            ImportstlProgressFn                                 stlFn,
-                            BBLProject *                                        project,
-                            int                                                 plate_id)
-{
-    Model model;
-
-    DynamicPrintConfig temp_config;
-    ConfigSubstitutionContext temp_config_substitutions_context(ForwardCompatibilitySubstitutionRule::EnableSilent);
-    if (config == nullptr)
-        config = &temp_config;
-    if (config_substitutions == nullptr)
-        config_substitutions = &temp_config_substitutions_context;
-    //BBS: plate_data
-    PlateDataPtrs temp_plate_data;
-    bool temp_is_xxx;
-    Semver temp_version;
-    if (plate_data == nullptr)
-        plate_data = &temp_plate_data;
-    if (is_xxx == nullptr)
-        is_xxx = &temp_is_xxx;
-    if (file_version == nullptr)
-        file_version = &temp_version;
-
-    bool result = false;
-    bool is_cb_cancel = false;
-    std::string message;
-    if (boost::algorithm::iends_with(input_file, ".stl"))
-        result = load_stl(input_file.c_str(), &model, nullptr, stlFn);
-    else if (boost::algorithm::iends_with(input_file, ".oltp"))
-        result = load_stl(input_file.c_str(), &model, nullptr, stlFn,256);
-    else if (boost::algorithm::iends_with(input_file, ".obj")) {
-        ObjInfo obj_info;
-        result = load_obj(input_file.c_str(), &model, obj_info, message);
-    }
-    //BBS: remove the old .amf.xml files
-    //else if (boost::algorithm::iends_with(input_file, ".amf") || boost::algorithm::iends_with(input_file, ".amf.xml"))
-    else if (boost::algorithm::iends_with(input_file, ".amf"))
-        //BBS: is_xxx is used for is_inches when load amf
-        result = load_amf(input_file.c_str(), config, config_substitutions, &model, is_xxx, options);
-    else if (boost::algorithm::iends_with(input_file, ".3mf"))
-        //BBS: add part plate related logic
-        // BBS: backup & restore
-        //FIXME options & LoadStrategy::CheckVersion ?
-        //BBS: is_xxx is used for is_bbs_3mf when load 3mf
-        result = load_bbs_3mf(input_file.c_str(), config, config_substitutions, &model, plate_data, project_presets, is_xxx, nullptr, file_version, proFn, options, project, plate_id);
-    else
-        throw Slic3r::RuntimeError(_L("Unknown file format: input file must have .stl, .obj, .3mf, or .amf extension."));
-
-    if (is_cb_cancel) {
-        Model empty_model;
-        return empty_model;
-    }
-
-    if (!result) {
-        if (message.empty())
-            throw Slic3r::RuntimeError(_L("Loading of a model file failed."));
-        else
-            throw Slic3r::RuntimeError(message);
-    }
-
-    if (model.objects.empty())
-        throw Slic3r::RuntimeError(_L("The supplied file couldn\'t be read because it\'s empty."));
-
-    for (ModelObject *o : model.objects)
-        o->input_file = input_file;
-
-    if (options & LoadStrategy::AddDefaultInstances)
-        model.add_default_instances();
-
-    //BBS
-    //CustomGCode::update_custom_gcode_per_print_z_from_config(model.custom_gcode_per_print_z, config);
-    //BBS
-    for (auto& plate_gcodes : model.plates_custom_gcodes)
-        CustomGCode::check_mode_for_custom_gcode_per_print_z(plate_gcodes.second);
-
-    sort_remove_duplicates(config_substitutions->substitutions);
-    return model;
-}
-
-//BBS: add part plate related logic
-// BBS: backup & restore
-// Loading model from a file (3MF or AMF), not from a simple geometry file (STL or OBJ).
-Model Model::read_from_archive(const std::string& input_file, DynamicPrintConfig* config, ConfigSubstitutionContext* config_substitutions, En3mfType& out_file_type, LoadStrategy options,
-        PlateDataPtrs* plate_data, std::vector<Preset*>* project_presets, Semver* file_version, Import3mfProgressFn proFn, BBLProject *project)
-{
-    assert(config != nullptr);
-    assert(config_substitutions != nullptr);
-
-    Model model;
-
-    bool result = false;
-    bool is_bbl_3mf = false;
-    bool is_orca_3mf = false;
-    if (boost::algorithm::iends_with(input_file, ".3mf")) {
-        PrusaFileParser prusa_file_parser;
-        if (prusa_file_parser.check_3mf_from_prusa(input_file)) {
-            // for Prusa 3mf
-            result = load_3mf(input_file.c_str(), *config, *config_substitutions, &model, true);
-            out_file_type = En3mfType::From_Prusa;
-        } else {
-            // BBS: add part plate related logic
-            // BBS: backup & restore
-            result = load_bbs_3mf(input_file.c_str(), config, config_substitutions, &model, plate_data, project_presets, &is_bbl_3mf, &is_orca_3mf, file_version, proFn, options, project);
-        }
-    }
-    else if (boost::algorithm::iends_with(input_file, ".zip.amf"))
-        result = load_amf(input_file.c_str(), config, config_substitutions, &model, &is_bbl_3mf, options);
-    else
-        throw Slic3r::RuntimeError(_L("Unknown file format: input file must have .3mf or .zip.amf extension."));
-
-    if (out_file_type != En3mfType::From_Prusa) {
-        if (is_orca_3mf)
-            out_file_type = En3mfType::From_Orca;
-        else
-            out_file_type = is_bbl_3mf ? En3mfType::From_BBS : En3mfType::From_Other;
-    }
-
-    if (!result)
-        throw Slic3r::RuntimeError(_L("Loading of a model file failed."));
-
-    for (ModelObject *o : model.objects) {
-//        if (boost::algorithm::iends_with(input_file, ".zip.amf"))
-//        {
-//            // we remove the .zip part of the extension to avoid it be added to filenames when exporting
-//            o->input_file = boost::ireplace_last_copy(input_file, ".zip.", ".");
-//        }
-//        else
-            o->input_file = input_file;
-    }
-
-    bool cb_cancel;
-    if (options & LoadStrategy::AddDefaultInstances) {
-        model.add_default_instances();
-        BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ":" <<__LINE__ << boost::format("import 3mf IMPORT_STAGE_ADD_INSTANCE\n");
-        if (proFn) {
-            proFn(IMPORT_STAGE_ADD_INSTANCE, 0, 1, cb_cancel);
-            if (cb_cancel)
-                throw Slic3r::RuntimeError(_L("Canceled"));
-        }
-    }
-
-    //BBS
-    //CustomGCode::update_custom_gcode_per_print_z_from_config(model.custom_gcode_per_print_z, config);
-
-    BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ":" << __LINE__ << boost::format("import 3mf IMPORT_STAGE_UPDATE_GCODE\n");
-    if (proFn) {
-        proFn(IMPORT_STAGE_UPDATE_GCODE, 0, 1, cb_cancel);
-        if (cb_cancel)
-            throw Slic3r::RuntimeError(_L("Canceled"));
-    }
-
-    //BBS
-    for (auto& plate_gcodes : model.plates_custom_gcodes)
-        CustomGCode::check_mode_for_custom_gcode_per_print_z(plate_gcodes.second);
-
-    BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ":" << __LINE__ << boost::format("import 3mf IMPORT_STAGE_CHECK_MODE_GCODE\n");
-    if (proFn) {
-        proFn(IMPORT_STAGE_CHECK_MODE_GCODE, 0, 1, cb_cancel);
-        if (cb_cancel)
-            throw Slic3r::RuntimeError(_L("Canceled"));
-    }
-
-    handle_legacy_sla(*config);
-
-    return model;
+        Slic3r::model_remove_backup(*this, true);
 }
 
 ModelObject* Model::add_object()
@@ -518,7 +325,7 @@ ModelObject* Model::add_object(const ModelObject &other)
                 return new_object;
             }
         }
-        Slic3r::save_object_mesh(*new_object);
+        Slic3r::model_save_object_mesh(*new_object);
     }
     return new_object;
 }
@@ -527,7 +334,7 @@ void Model::delete_object(size_t idx)
 {
     ModelObjectPtrs::iterator i = this->objects.begin() + idx;
     // BBS: backup
-    Slic3r::delete_object_mesh(**i);
+    Slic3r::model_delete_object_mesh(**i);
     delete *i;
     this->objects.erase(i);
 }
@@ -539,7 +346,7 @@ bool Model::delete_object(ModelObject* object)
         for (ModelObject *model_object : objects) {
             if (model_object == object) {
                 // BBS: backup
-                Slic3r::delete_object_mesh(*model_object);
+                Slic3r::model_delete_object_mesh(*model_object);
                 delete model_object;
                 objects.erase(objects.begin() + idx);
                 return true;
@@ -557,7 +364,7 @@ bool Model::delete_object(ObjectID id)
         for (ModelObject *model_object : objects) {
             if (model_object->id() == id) {
                 // BBS: backup
-                Slic3r::delete_object_mesh(*model_object);
+                Slic3r::model_delete_object_mesh(*model_object);
                 delete model_object;
                 objects.erase(objects.begin() + idx);
                 return true;
@@ -572,7 +379,7 @@ void Model::clear_objects()
 {
     for (ModelObject* o : this->objects) {
         // BBS: backup
-        Slic3r::delete_object_mesh(*o);
+        Slic3r::model_delete_object_mesh(*o);
         delete o;
     }
     this->objects.clear();
@@ -1143,7 +950,7 @@ void Model::set_backup_path(std::string const& path)
     }
     if (!backup_path.empty()) {
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__<<boost::format(", model %1%, id %2%, remove previous backup %3%")%this%this->id().id%backup_path;
-        Slic3r::remove_backup(*this, true);
+        Slic3r::model_remove_backup(*this, true);
     }
     backup_path = path;
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__<<boost::format(", model %1%, id %2%, set backup to %3%")%this%this->id().id%backup_path;
@@ -1321,7 +1128,7 @@ ModelVolume *ModelObject::add_volume(const TriangleMesh &mesh, bool modify_to_ce
         this->invalidate_bounding_box();
     }
     // BBS: backup
-    Slic3r::save_object_mesh(*this);
+    Slic3r::model_save_object_mesh(*this);
     return v;
 }
 
@@ -1335,7 +1142,7 @@ ModelVolume *ModelObject::add_volume(TriangleMesh &&mesh, ModelVolumeType type /
         this->invalidate_bounding_box();
     }
     // BBS: backup
-    Slic3r::save_object_mesh(*this);
+    Slic3r::model_save_object_mesh(*this);
     return v;
 }
 
@@ -1351,7 +1158,7 @@ ModelVolume* ModelObject::add_volume(const ModelVolume &other, ModelVolumeType t
 //	v->center_geometry_after_creation();
 //    this->invalidate_bounding_box();
     // BBS: backup
-    Slic3r::save_object_mesh(*this);
+    Slic3r::model_save_object_mesh(*this);
     return v;
 }
 
@@ -1363,7 +1170,7 @@ ModelVolume* ModelObject::add_volume(const ModelVolume &other, TriangleMesh &&me
     v->center_geometry_after_creation();
     this->invalidate_bounding_box();
     // BBS: backup
-    Slic3r::save_object_mesh(*this);
+    Slic3r::model_save_object_mesh(*this);
     return v;
 }
 
@@ -1378,7 +1185,7 @@ ModelVolume* ModelObject::add_volume_with_shared_mesh(const ModelVolume &other, 
 //	v->center_geometry_after_creation();
 //    this->invalidate_bounding_box();
     // BBS: backup
-    Slic3r::save_object_mesh(*this);
+    Slic3r::model_save_object_mesh(*this);
     return v;
 }
 
@@ -1463,7 +1270,7 @@ void ModelObject::delete_volume(size_t idx)
 
     this->invalidate_bounding_box();
     // BBS: backup
-    Slic3r::save_object_mesh(*this);
+    Slic3r::model_save_object_mesh(*this);
 }
 
 void ModelObject::clear_volumes()
@@ -1566,7 +1373,7 @@ ModelInstance* ModelObject::add_instance()
     this->invalidate_bounding_box();
     // BBS: backup: do not save
     if (this->instances.size() == 1)
-        Slic3r::save_object_mesh(*this);
+        Slic3r::model_save_object_mesh(*this);
     return i;
 }
 

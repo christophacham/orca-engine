@@ -51,8 +51,6 @@
 
 namespace Slic3r {
 
-bool PrintObject::clip_multipart_objects = true;
-bool PrintObject::infill_only_where_needed = false;
 
 static coordf_t compute_slice_z(PrintObject* print_object, size_t i_layer, coordf_t lo, coordf_t hi)
 {
@@ -1789,79 +1787,6 @@ ExPolygons PrintObject::_shrink_contour_holes(double contour_delta, double hole_
         new_ex_polys.insert(new_ex_polys.end(), std::make_move_iterator(temp.begin()), std::make_move_iterator(temp.end()));
     }
     return union_ex(new_ex_polys);
-}
-
-Transform3d PrintObject::trafo_sliced() const
-{
-    Transform3d trafo = this->trafo_centered();
-    BeltSliceStrategy::apply_preslice_transforms(trafo, this->print()->config(), this->model_object()->volumes);
-    return trafo;
-}
-
-std::vector<Polygons> PrintObject::slice_support_volumes(const ModelVolumeType model_volume_type) const
-{
-    auto it_volume     = this->model_object()->volumes.begin();
-    auto it_volume_end = this->model_object()->volumes.end();
-    for (; it_volume != it_volume_end && (*it_volume)->type() != model_volume_type; ++ it_volume) ;
-    std::vector<Polygons> slices;
-    if (it_volume != it_volume_end) {
-        // Found at least a single support volume of model_volume_type.
-        std::vector<float> zs = zs_from_layers(this->layers());
-        std::vector<char>  merge_layers;
-        bool               merge = false;
-        const Print       *print = this->print();
-        auto               throw_on_cancel_callback = std::function<void()>([print](){ print->throw_if_canceled(); });
-        MeshSlicingParamsEx params;
-        params.trafo = this->trafo_sliced();
-        for (; it_volume != it_volume_end; ++ it_volume)
-            if ((*it_volume)->type() == model_volume_type) {
-                std::vector<ExPolygons> slices2 = slice_volume(*(*it_volume), zs, params, throw_on_cancel_callback);
-                if (slices.empty()) {
-                    slices.reserve(slices2.size());
-                    for (ExPolygons &src : slices2)
-                        slices.emplace_back(to_polygons(std::move(src)));
-                } else if (!slices2.empty()) {
-                    if (merge_layers.empty())
-                        merge_layers.assign(zs.size(), false);
-                    for (size_t i = 0; i < zs.size(); ++ i) {
-                        if (slices[i].empty())
-                            slices[i] = to_polygons(std::move(slices2[i]));
-                        else if (! slices2[i].empty()) {
-                            append(slices[i], to_polygons(std::move(slices2[i])));
-                            merge_layers[i] = true;
-                            merge = true;
-                        }
-                    }
-                }
-            }
-        if (merge) {
-            std::vector<Polygons*> to_merge;
-            to_merge.reserve(zs.size());
-            for (size_t i = 0; i < zs.size(); ++ i)
-                if (merge_layers[i])
-                    to_merge.emplace_back(&slices[i]);
-            tbb::parallel_for(
-                tbb::blocked_range<size_t>(0, to_merge.size()),
-                [&to_merge](const tbb::blocked_range<size_t> &range) {
-                    for (size_t i = range.begin(); i < range.end(); ++ i)
-                        *to_merge[i] = union_(*to_merge[i]);
-            });
-        }
-    }
-    return slices;
-}
-
-std::vector<ExPolygons> PrintObject::slice_single_volume_regions(const ModelVolume* volume) const
-{
-    if (volume == nullptr)
-        return {};
-    // Match the existing slicing heights and the frame the layers were sliced in (belt
-    // pre-slice transforms included) without flattening holes.
-    const std::vector<float> zs = zs_from_layers(this->layers());
-    MeshSlicingParamsEx params;
-    params.trafo = this->trafo_sliced();
-    const Print *print = this->print();
-    return slice_volume(*volume, zs, params, [print]() { print->throw_if_canceled(); });
 }
 
 } // namespace Slic3r

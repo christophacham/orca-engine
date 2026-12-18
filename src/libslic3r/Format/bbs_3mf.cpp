@@ -6,9 +6,8 @@
 #include "../Utils.hpp"
 #include "../LocalesUtils.hpp"
 #include "../FilamentMixer.hpp"
-#include "../GCode.hpp"
 #include "../Geometry.hpp"
-#include "../GCode/ThumbnailData.hpp"
+#include "../ThumbnailData.hpp"
 #include "../Semver.hpp"
 
 #include "../I18N.hpp"
@@ -7958,7 +7957,7 @@ bool _BBS_3MF_Exporter::_add_model_config_file_to_archive(mz_zip_archive& archiv
                 // reconstruct here from the (sorted) objects_and_instances list. identify_id is unchanged.
                 // BambuLab printers keep the raw object name.
                 const GCodeFlavor slice_gcode_flavor    = config.opt_enum<GCodeFlavor>("gcode_flavor");
-                const bool        use_gcode_object_name  = !GCodeProcessor::s_IsBBLPrinter &&
+                const bool        use_gcode_object_name  = !g_is_bbl_printer &&
                     (slice_gcode_flavor == gcfKlipper || slice_gcode_flavor == gcfMarlinLegacy ||
                      slice_gcode_flavor == gcfMarlinFirmware || slice_gcode_flavor == gcfRepRapFirmware);
                 int gcode_object_index = -1;
@@ -8343,10 +8342,14 @@ static void handle_legacy_project_loaded(unsigned int version_project_file, Dyna
 }
 
 // backup backgroud thread to dispatch tasks and coperate with ui thread
+class _BBS_Backup_Manager;
+static void ensure_model_backup_hooks_registered();
+
 class _BBS_Backup_Manager
 {
 public:
     static _BBS_Backup_Manager& get() {
+        ensure_model_backup_hooks_registered();
         static _BBS_Backup_Manager m;
         return m;
     }
@@ -8719,6 +8722,7 @@ private:
 bool load_bbs_3mf(const char* path, DynamicPrintConfig* config, ConfigSubstitutionContext* config_substitutions, Model* model, PlateDataPtrs* plate_data_list, std::vector<Preset*>* project_presets,
                     bool* is_bbl_3mf, bool* is_orca_3mf, Semver* file_version, Import3mfProgressFn proFn, LoadStrategy strategy, BBLProject *project, int plate_id)
 {
+    ensure_model_backup_hooks_registered();
     if (path == nullptr || config == nullptr || model == nullptr)
         return false;
 
@@ -8872,6 +8876,7 @@ bool load_gcode_3mf_from_stream(std::istream &data, DynamicPrintConfig *config, 
 
 bool store_bbs_3mf(StoreParams& store_params)
 {
+    ensure_model_backup_hooks_registered();
     // All export should use "C" locales for number formatting.
     CNumericLocalesSetter locales_setter;
 
@@ -8903,6 +8908,7 @@ void release_PlateData_list(PlateDataPtrs& plate_data_list)
 
 void save_object_mesh(ModelObject& object)
 {
+    ensure_model_backup_hooks_registered();
     if (!object.get_model() || !object.get_model()->is_need_backup())
         return;
     if (object.volumes.empty() || object.instances.empty())
@@ -8912,6 +8918,7 @@ void save_object_mesh(ModelObject& object)
 
 void delete_object_mesh(ModelObject& object)
 {
+    ensure_model_backup_hooks_registered();
     // not really remove
     // _BBS_Backup_Manager::get().remove_object_mesh(object);
 }
@@ -8923,6 +8930,7 @@ void backup_soon()
 
 void remove_backup(Model& model, bool removeAll)
 {
+    ensure_model_backup_hooks_registered();
     _BBS_Backup_Manager::get().remove_backup(model, removeAll);
 }
 
@@ -9002,6 +9010,7 @@ bool has_other_changes(bool backup)
 
 SaveObjectGaurd::SaveObjectGaurd(ModelObject& object)
 {
+    ensure_model_backup_hooks_registered();
     _BBS_Backup_Manager::get().push_object_gaurd(object);
 }
 
@@ -9009,5 +9018,35 @@ SaveObjectGaurd::~SaveObjectGaurd()
 {
     _BBS_Backup_Manager::get().pop_object_gaurd();
 }
+
+static void backup_push_object_guard_hook(ModelObject &object)
+{
+    _BBS_Backup_Manager::get().push_object_gaurd(object);
+}
+
+static void backup_pop_object_guard_hook()
+{
+    _BBS_Backup_Manager::get().pop_object_gaurd();
+}
+
+static void ensure_model_backup_hooks_registered()
+{
+    static const bool registered = []() {
+        ModelBackupHooks hooks;
+        hooks.save_object_mesh   = &save_object_mesh;
+        hooks.delete_object_mesh = &delete_object_mesh;
+        hooks.remove_backup      = &remove_backup;
+        hooks.push_object_guard  = &backup_push_object_guard_hook;
+        hooks.pop_object_guard   = &backup_pop_object_guard_hook;
+        set_model_backup_hooks(hooks);
+        return true;
+    }();
+    (void)registered;
+}
+
+static const bool g_model_backup_hooks_static_init = []() {
+    ensure_model_backup_hooks_registered();
+    return true;
+}();
 
 } // namespace Slic3r

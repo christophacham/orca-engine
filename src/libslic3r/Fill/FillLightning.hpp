@@ -2,6 +2,7 @@
 #define slic3r_FillLightning_hpp_
 
 #include "libslic3r/ExPolygon.hpp"
+#include "libslic3r/libslic3r.h"
 #include "FillBase.hpp"
 #include <memory>
 #include <functional>
@@ -17,8 +18,8 @@ class PrintObject;
 namespace FillLightning {
 
 class Generator;
-// To keep the definition of Octree opaque, we have to define a custom deleter.
-struct GeneratorDeleter { void operator()(Generator *p); };
+// To keep the definition of Generator opaque without requiring a link-time dependency on FillLightning.
+using  GeneratorDeleter = OpaqueDeleter<Generator>;
 using  GeneratorPtr = std::unique_ptr<Generator, GeneratorDeleter>;
 
 GeneratorPtr build_generator(const PrintObject &print_object, const std::function<void()> &throw_on_cancel_callback);

@@ -16,7 +16,6 @@
 #include "Point.hpp"
 #include "Polygon.hpp"
 #include "ExPolygon.hpp"
-#include "Format/STL.hpp"
 namespace Slic3r {
 
 class TriangleMesh;

@@ -297,7 +297,7 @@ struct Octree
     void insert_triangle(const Vec3d &a, const Vec3d &b, const Vec3d &c, Cube *current_cube, const BoundingBoxf3 &current_bbox, int depth);
 };
 
-void OctreeDeleter::operator()(Octree *p) {
+static void destroy_octree(Octree *p) {
     delete p;
 }
 
@@ -2039,7 +2039,7 @@ OctreePtr build_octree(
     BoundingBox3Base<Vec3f>     bbox(triangle_mesh.vertices);
     Vec3d                       cube_center      = bbox.center().cast<double>();
     std::vector<CubeProperties> cubes_properties = make_cubes_properties(double(bbox.size().maxCoeff()), line_spacing);
-    auto                        octree           = OctreePtr(new Octree(cube_center, cubes_properties));
+    auto                        octree           = OctreePtr(new Octree(cube_center, cubes_properties), OctreeDeleter{&destroy_octree});
 
     if (cubes_properties.size() > 1) {
         Octree *octree_ptr = octree.get();

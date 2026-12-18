@@ -34,8 +34,8 @@ namespace FillAdaptive
 {
 
 struct Octree;
-// To keep the definition of Octree opaque, we have to define a custom deleter.
-struct OctreeDeleter { void operator()(Octree *p); };
+// To keep the definition of Octree opaque without requiring a link-time dependency on FillAdaptive.
+using  OctreeDeleter = OpaqueDeleter<Octree>;
 using  OctreePtr = std::unique_ptr<Octree, OctreeDeleter>;
 
 // Orca: One octree per body (see Layer::lslices_separated_component_ids), and one of the whole object

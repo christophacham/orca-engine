@@ -2874,6 +2874,10 @@ inline bool dynamic_config_range_spiral_mode(const DynamicPrintConfig *cfg)
 // is returned, the default upstream's printer sync starts from before it applies an authored map.
 ConfigOptionInts effective_physical_extruder_map(const ConfigOptionInts* explicit_pem, int nozzle_count);
 
+extern bool g_is_bbl_printer;
+bool brim_puts_outer_walls_first(BrimType brim_type, double brim_width);
+bool wipe_tower_wait_for_temp_enabled(const PrintConfig &config);
+
 } // namespace Slic3r
 
 // Serialization through the Cereal library

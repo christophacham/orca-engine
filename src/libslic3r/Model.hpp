@@ -73,6 +73,27 @@ class KeyStore;
 // The typedefs must stay identical to the ones there.
 class Step;
 typedef std::function<void(int load_stage, int current, int total, bool& cancel)> ImportStepProgressFn;
+
+struct ModelBackupHooks {
+    void (*save_object_mesh)(ModelObject &)   = nullptr;
+    void (*delete_object_mesh)(ModelObject &) = nullptr;
+    void (*remove_backup)(Model &, bool)      = nullptr;
+    void (*push_object_guard)(ModelObject &)  = nullptr;
+    void (*pop_object_guard)()                = nullptr;
+};
+
+void set_model_backup_hooks(const ModelBackupHooks &hooks);
+void model_save_object_mesh(ModelObject &object);
+void model_delete_object_mesh(ModelObject &object);
+void model_remove_backup(Model &model, bool remove_all);
+void model_push_object_guard(ModelObject &object);
+void model_pop_object_guard();
+
+class ModelSaveObjectGuard {
+public:
+    explicit ModelSaveObjectGuard(ModelObject &object) { model_push_object_guard(object); }
+    ~ModelSaveObjectGuard() { model_pop_object_guard(); }
+};
 typedef std::function<void(bool isUtf8)> StepIsUtf8Fn;
 
 namespace UndoRedo {
@@ -613,7 +634,7 @@ private:
         Internal::StaticSerializationWrapper<ModelConfigObject> config_wrapper(config);
         Internal::StaticSerializationWrapper<LayerHeightProfile> layer_heigth_profile_wrapper(layer_height_profile);
         // BBS: add backup, check modify
-        SaveObjectGaurd gaurd(*this);
+        ModelSaveObjectGuard gaurd(*this);
         ar(name, module_name, input_file, instances, volumes, config_wrapper, layer_config_ranges, layer_heigth_profile_wrapper,
             printable, auto_drop, imported_parts_hidden, origin_translation, brim_points,
             m_bounding_box_approx, m_bounding_box_approx_valid, 
@@ -622,7 +643,7 @@ private:
         std::vector<ObjectID> volume_ids2;
         std::transform(volumes.begin(), volumes.end(), std::back_inserter(volume_ids2), std::mem_fn(&ObjectBase::id));
         if (volume_ids != volume_ids2)
-            Slic3r::save_object_mesh(*this);
+            Slic3r::model_save_object_mesh(*this);
         volume_ids.clear();
     }
 
@@ -1132,7 +1153,7 @@ private:
 		} else
 			m_convex_hull.reset();
         if (mesh_changed && object)
-            Slic3r::save_object_mesh(*object);
+            Slic3r::model_save_object_mesh(*object);
 	}
 	template<class Archive> void save(Archive &ar) const {
 		bool has_convex_hull = m_convex_hull.get() != nullptr;
