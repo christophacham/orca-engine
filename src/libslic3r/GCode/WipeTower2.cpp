@@ -1034,9 +1034,7 @@ bool WipeTower2::use_gap_wall(const PrintConfig& config)
 
 bool WipeTower2::wait_for_temp_enabled(const PrintConfig& config)
 {
-    // SEMM runs its own unload/load temperature sequence; the GUI hides the option
-    // there but a profile may still carry it set.
-    return config.wait_for_temp_on_wipe_tower.value && !config.single_extruder_multi_material.value;
+    return wipe_tower_wait_for_temp_enabled(config);
 }
 
 WipeTower2::WipeTower2(const PrintConfig& config, const PrintRegionConfig& default_region_config,int plate_idx, Vec3d plate_origin, const std::vector<std::vector<float>>& wiping_matrix, size_t initial_tool) :

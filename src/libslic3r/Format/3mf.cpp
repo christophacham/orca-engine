@@ -4,7 +4,7 @@
 #include "../Utils.hpp"
 #include "../LocalesUtils.hpp"
 #include "../Geometry.hpp"
-#include "../GCode/ThumbnailData.hpp"
+#include "../ThumbnailData.hpp"
 #include "../Semver.hpp"
 
 #include "../I18N.hpp"

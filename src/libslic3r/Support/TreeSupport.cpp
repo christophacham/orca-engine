@@ -4138,4 +4138,14 @@ const ExPolygons& TreeSupportData::calculate_avoidance(const RadiusLayerPair& ke
     return ret.first->second;
 }
 
+std::shared_ptr<TreeSupportData> PrintObject::alloc_tree_support_preview_cache()
+{
+    if (!m_tree_support_preview_cache) {
+        const coordf_t xy_distance = m_config.support_object_xy_distance.value;
+        m_tree_support_preview_cache = std::make_shared<TreeSupportData>(*this, xy_distance, g_config_tree_support_collision_resolution);
+    }
+
+    return m_tree_support_preview_cache;
+}
+
 } //namespace Slic3r

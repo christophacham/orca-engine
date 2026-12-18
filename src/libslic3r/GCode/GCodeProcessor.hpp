@@ -672,7 +672,7 @@ inline constexpr float DEFAULT_FILAMENT_DENSITY = 1.245f;
         static const float Wipe_Width;
         static const float Wipe_Height;
 
-        static bool s_IsBBLPrinter;
+        static bool &s_IsBBLPrinter;
 
     private:
         using AxisCoords = std::array<double, 4>;

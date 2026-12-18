@@ -134,6 +134,15 @@ using deque =
     std::deque<T, Allocator>;
 #endif // _WIN32
 
+template<typename T>
+struct OpaqueDeleter {
+    void (*destroy)(T *) = nullptr;
+    void operator()(T *p) const {
+        if (p && destroy)
+            destroy(p);
+    }
+};
+
 template<typename T, typename Q>
 inline T unscale(Q v) { return T(v) * T(SCALING_FACTOR); }
 

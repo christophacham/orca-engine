@@ -274,7 +274,7 @@ set(lisbslic3r_sources
     GCode/SpiralVase.hpp
     GCode/WipePathHelpers.cpp
     GCode/WipePathHelpers.hpp
-    GCode/ThumbnailData.cpp
+    GCode/PrintWipeTower.cpp
     GCode/ThumbnailData.hpp
     GCode/Thumbnails.cpp
     GCode/Thumbnails.hpp
@@ -330,6 +330,7 @@ set(lisbslic3r_sources
     KDTreeIndirect.hpp
     Layer.cpp
     Layer.hpp
+    LayerPerimeters.cpp
     LayerRegion.cpp
     libslic3r.cpp
     libslic3r.h
@@ -353,6 +354,7 @@ set(lisbslic3r_sources
     ModelArrange.hpp
     Model.cpp
     Model.hpp
+    ModelIO.cpp
     MTUtils.hpp
     MultiMaterialSegmentation.cpp
     MultiMaterialSegmentation.hpp
@@ -416,7 +418,9 @@ set(lisbslic3r_sources
     PrintConfig.hpp
     Print.cpp
     Print.hpp
+    PrintPipeline.cpp
     PrintObject.cpp
+    PrintObjectPipeline.cpp
     PrintObjectSlice.cpp
     PrintRegion.cpp
     ProjectTask.cpp
@@ -468,6 +472,8 @@ set(lisbslic3r_sources
     Thread.hpp
     ThumbnailConfig.cpp
     ThumbnailConfig.hpp
+    ThumbnailData.cpp
+    ThumbnailData.hpp
     Time.cpp
     Time.hpp
     Timer.cpp

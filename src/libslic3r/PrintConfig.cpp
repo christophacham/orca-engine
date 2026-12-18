@@ -14946,6 +14946,18 @@ bool is_XL_printer(const PrintConfig &cfg)
 {
     return is_XL_printer(cfg.printer_notes.value);
 }
+
+bool g_is_bbl_printer = true;
+
+bool brim_puts_outer_walls_first(BrimType brim_type, double brim_width)
+{
+    return brim_width > 0 && (brim_type == btOuterOnly || brim_type == btOuterAndInner || brim_type == btLeadingEdgeOnly);
+}
+
+bool wipe_tower_wait_for_temp_enabled(const PrintConfig &config)
+{
+    return config.wait_for_temp_on_wipe_tower.value && !config.single_extruder_multi_material.value;
+}
 } // namespace Slic3r
 
 #include <cereal/types/polymorphic.hpp>

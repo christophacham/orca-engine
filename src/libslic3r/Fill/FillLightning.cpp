@@ -47,13 +47,13 @@ void Filler::_fill_surface_single(
     chain_or_connect_infill(std::move(fill_lines), expolygon, polylines_out, this->spacing, params);
 }
 
-void GeneratorDeleter::operator()(Generator *p) {
+static void destroy_generator(Generator *p) {
     delete p;
 }
 
 GeneratorPtr build_generator(const PrintObject &print_object, const std::function<void()> &throw_on_cancel_callback)
 {
-    return GeneratorPtr(new Generator(print_object, throw_on_cancel_callback));
+    return GeneratorPtr(new Generator(print_object, throw_on_cancel_callback), GeneratorDeleter{&destroy_generator});
 }
 
 } // namespace Slic3r::FillAdaptive

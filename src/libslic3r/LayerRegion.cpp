@@ -8,7 +8,6 @@
 #include "ClipperUtils.hpp"
 #include "Geometry.hpp"
 #include "Line.hpp"
-#include "PerimeterGenerator.hpp"
 #include "Point.hpp"
 #include "Polygon.hpp"
 #include "Polyline.hpp"
@@ -105,68 +104,6 @@ void LayerRegion::slices_to_fill_surfaces_clipped()
         if (! this_surfaces.empty())
             this->fill_surfaces.append(intersection_ex_by_piece(to_expolygons(this_surfaces), fill_boundaries), SurfaceType(surface_type));
     }
-}
-
-void LayerRegion::make_perimeters(const SurfaceCollection &slices, const LayerRegionPtrs &compatible_regions, SurfaceCollection* fill_surfaces, ExPolygons* fill_no_overlap)
-{
-    this->perimeters.clear();
-    this->thin_fills.clear();
-
-    const PrintConfig       &print_config  = this->layer()->object()->print()->config();
-    const PrintRegionConfig &region_config = this->region().config();
-    const PrintObjectConfig& object_config = this->layer()->object()->config();
-    // This needs to be in sync with PrintObject::_slice() slicing_mode_normal_below_layer!
-    bool spiral_mode = this->is_spiral_vase_active();
-
-    double model_rotation_rad = 0.0;
-    if (region_config.align_infill_direction_to_model) {
-        auto m = this->layer()->object()->trafo().matrix();
-        model_rotation_rad = std::atan2((double)m(1, 0), (double)m(0, 0));
-    }
-    PerimeterGenerator g(
-        // input:
-        &slices,
-        &compatible_regions,
-        this->layer()->height,
-        this->layer()->slice_z,
-        this->flow(frPerimeter),
-        &region_config,
-        &this->layer()->object()->config(),
-        &print_config,
-        spiral_mode,
-        model_rotation_rad,
-        
-        // output:
-        &this->perimeters,
-        &this->thin_fills,
-        fill_surfaces,
-        //BBS
-        fill_no_overlap
-    );
-    
-    if (this->layer()->upper_layer != NULL)
-        g.upper_slices = &this->layer()->upper_layer->lslices;
-
-    int region_id = this->region().print_object_region_id();
-    if (this->layer()->upper_layer != NULL)
-        g.upper_slices_same_region = &this->layer()->upper_layer->get_region(region_id)->slices;
-
-    g.layer_id              = (int)this->layer()->id();
-    g.ext_perimeter_flow    = this->flow(frExternalPerimeter);
-    g.overhang_flow         = this->bridging_flow(frPerimeter, object_config.thick_bridges);
-    g.solid_infill_flow     = this->flow(frSolidInfill);
-
-    // Cumulative sum of polygons over all the regions, less what the lower layer could not print.
-    ExPolygons lower_slices;
-    if (this->layer()->lower_layer != nullptr) {
-        lower_slices   = g.printable_slices(this->layer()->lower_layer->lslices);
-        g.lower_slices = &lower_slices;
-    }
-
-    if (this->layer()->object()->config().wall_generator.value == PerimeterGeneratorType::Arachne && !spiral_mode)
-        g.process_arachne();
-    else
-        g.process_classic();
 }
 
 #if 1

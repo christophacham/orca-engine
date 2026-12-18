@@ -94,13 +94,13 @@ enum SupportNecessaryType {
 
 namespace FillAdaptive {
     struct Octree;
-    struct OctreeDeleter;
+    using OctreeDeleter = OpaqueDeleter<Octree>;
     using OctreePtr = std::unique_ptr<Octree, OctreeDeleter>;
 };
 
 namespace FillLightning {
     class Generator;
-    struct GeneratorDeleter;
+    using GeneratorDeleter = OpaqueDeleter<Generator>;
     using GeneratorPtr = std::unique_ptr<Generator, GeneratorDeleter>;
 }; // namespace FillLightning
 
@@ -1058,8 +1058,8 @@ public:
     // layer registers a dispatcher; libslic3r stays free of any plugin/Python dependency.
     static void set_slicing_pipeline_hook_fn(SlicingPipelineHookFn fn) { s_slicing_pipeline_hook_fn = std::move(fn); }
 
-    Print() = default;
-	virtual ~Print() { this->clear(); }
+    Print();
+	virtual ~Print();
 
 	PrinterTechnology	technology() const noexcept override { return ptFFF; }
 

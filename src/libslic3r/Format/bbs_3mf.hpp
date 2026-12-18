@@ -1,7 +1,7 @@
 #ifndef BBS_3MF_hpp_
 #define BBS_3MF_hpp_
 
-#include "../GCode/ThumbnailData.hpp"
+#include "../ThumbnailData.hpp"
 #include "libslic3r/MultiNozzleUtils.hpp"
 #include "libslic3r/Format/ProjectStrategy.hpp"
 #include "libslic3r/Semver.hpp"

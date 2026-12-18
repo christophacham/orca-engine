@@ -197,7 +197,7 @@ const std::string GCodeProcessor::Toolchange_Wipe_Tag          = " CP_TOOLCHANGE
 const float GCodeProcessor::Wipe_Width = 0.05f;
 const float GCodeProcessor::Wipe_Height = 0.05f;
 
-bool GCodeProcessor::s_IsBBLPrinter = true;
+bool &GCodeProcessor::s_IsBBLPrinter = g_is_bbl_printer;
 
 static void set_option_value(ConfigOptionFloats& option, size_t id, float value)
 {
