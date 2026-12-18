@@ -56,7 +56,6 @@
 #include "PreciseSeam.hpp"
 #include "PreciseSeamInternal.hpp"
 #include "libslic3r/Feature/FuzzySkin/FuzzySkin.hpp"
-#include "libslic3r/PerimeterGenerator.hpp"
 
 //#define DEBUG_FILES
 

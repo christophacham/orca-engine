@@ -3,6 +3,7 @@
 
 #include "../Point.hpp"
 #include "../PrintConfig.hpp"
+#include "../ThumbnailConfig.hpp"
 #include "../enum_bitmask.hpp"
 #include "ThumbnailData.hpp"
 
@@ -15,14 +16,6 @@
 
 #include <boost/format.hpp>
 #include <boost/beast/core/detail/base64.hpp>
-
-namespace Slic3r { class ConfigBase; }
-
-namespace Slic3r {
-    enum class ThumbnailError : int { InvalidVal, OutOfRange, InvalidExt };
-    using ThumbnailErrors = enum_bitmask<ThumbnailError>;
-    ENABLE_ENUM_BITMASK_OPERATORS(ThumbnailError);
-}
 
 namespace Slic3r::GCodeThumbnails {
 
@@ -37,12 +30,6 @@ struct CompressedImageBuffer
 std::string get_hex(const unsigned int input);
 std::string rjust(std::string input, unsigned int width, char fill_char);
 std::unique_ptr<CompressedImageBuffer> compress_thumbnail(const ThumbnailData &data, GCodeThumbnailsFormat format);
-std::string get_error_string(const ThumbnailErrors& errors);
-
-
-typedef std::vector<std::pair<GCodeThumbnailsFormat, Vec2d>> GCodeThumbnailDefinitionsList;
-std::pair<GCodeThumbnailDefinitionsList, ThumbnailErrors> make_and_check_thumbnail_list(const std::string& thumbnails_string, const std::string_view def_ext = "PNG");
-std::pair<GCodeThumbnailDefinitionsList, ThumbnailErrors> make_and_check_thumbnail_list(const ConfigBase &config);
 
 
 template<typename WriteToOutput, typename ThrowIfCanceledCallback>

@@ -1,6 +1,6 @@
 #include "FilamentGroup.hpp"
 #include "FilamentGroupUtils.hpp"
-#include "GCode/ToolOrderUtils.hpp"
+#include "ToolOrderUtils.hpp"
 #include "FlushVolPredictor.hpp"
 #include "MultiNozzleUtils.hpp"
 #include "PrintConfig.hpp"

@@ -3,7 +3,7 @@
 #include "ExPolygon.hpp"
 #include "Point.hpp"
 #include "Polygon.hpp"
-#include "Print.hpp"
+#include "FilamentTempType.hpp"
 #include "BoundingBox.hpp"
 #include "PrintConfig.hpp"
 #include "libslic3r.h"
@@ -46,7 +46,6 @@
 #include <boost/log/trivial.hpp>
 #include <boost/multiprecision/integer.hpp>
 #include <boost/rational.hpp>
-#include "MultiMaterialSegmentation.hpp"
 
 namespace libnest2d {
 #if !defined(_MSC_VER) && defined(__SIZEOF_INT128__) && !defined(__APPLE__)
@@ -886,7 +885,7 @@ protected:
                 Item& p = m_items[i];
                 if (p.is_virt_object) continue;
                 //score += lambda3 * (item.bed_temp - p.vitrify_temp > VITRIFY_TEMP_DIFF_THRSH);
-                if (!Print::is_filaments_compatible({item.filament_temp_type,p.filament_temp_type}))
+                if (!is_filaments_compatible({item.filament_temp_type,p.filament_temp_type}))
                     score += lambda3;
             }
             //score += lambda3 * (item.bed_temp - item.vitrify_temp > VITRIFY_TEMP_DIFF_THRSH);
@@ -903,7 +902,7 @@ protected:
                     height_score += (1- std::abs(item.height - p.height) / params.printable_height)
                         * norm(pl::distance(ibb.center(), p.boundingBox().center()));
                     //score += LARGE_COST_TO_REJECT * (item.bed_temp - p.bed_temp != 0);
-                    if (!Print::is_filaments_compatible({ item.filament_temp_type,p.filament_temp_type })) {
+                    if (!is_filaments_compatible({ item.filament_temp_type,p.filament_temp_type })) {
                         score += LARGE_COST_TO_REJECT;
                         break;
                     }

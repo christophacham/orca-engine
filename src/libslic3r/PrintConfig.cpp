@@ -13,7 +13,7 @@
 #include "LocalesUtils.hpp"
 #include "format.hpp"
 
-#include "GCode/Thumbnails.hpp"
+#include "ThumbnailConfig.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>

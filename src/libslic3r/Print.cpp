@@ -108,7 +108,6 @@
 #include "GCode/ConflictChecker.hpp"
 
 #include <codecvt>
-#include "Format/STEP.hpp"
 #include "PlaceholderParser.hpp"
 #include "SurfaceCollection.hpp"
 #include "BeltBrim.hpp"
@@ -1914,40 +1913,11 @@ FilamentCompatibilityType Print::check_multi_filaments_compatibility(
 
 bool Print::is_filaments_compatible(const std::vector<int>& filament_types)
 {
-    bool has_high_temperature_filament = false;
-    bool has_low_temperature_filament = false;
-
-    for (const auto& type : filament_types) {
-        if (type == FilamentTempType::HighTemp)
-            has_high_temperature_filament = true;
-        else if (type == FilamentTempType::LowTemp)
-            has_low_temperature_filament = true;
-    }
-
-    if (has_high_temperature_filament && has_low_temperature_filament)
-        return false;
-
-    return true;
+    return Slic3r::is_filaments_compatible(filament_types);
 }
 int Print::get_compatible_filament_type(const std::set<int>& filament_types)
 {
-    bool has_high_temperature_filament = false;
-    bool has_low_temperature_filament = false;
-
-    for (const auto& type : filament_types) {
-        if (type == FilamentTempType::HighTemp)
-            has_high_temperature_filament = true;
-        else if (type == FilamentTempType::LowTemp)
-            has_low_temperature_filament = true;
-    }
-
-    if (has_high_temperature_filament && has_low_temperature_filament)
-        return HighLowCompatible;
-    else if (has_high_temperature_filament)
-        return HighTemp;
-    else if (has_low_temperature_filament)
-        return LowTemp;
-    return HighLowCompatible;
+    return Slic3r::get_compatible_filament_type(filament_types);
 }
 
 //BBS: this function is used to check whether multi filament can be printed
@@ -4898,18 +4868,7 @@ Vec2d Print::translate_to_print_space(const Point &point) const {
 
 FilamentTempType Print::get_filament_temp_type(const std::string& filament_type)
 {
-    // Range-based classification only: do not use filament_info.json.
-    int min_temp, max_temp;
-    if (MaterialType::get_temperature_range(filament_type, min_temp, max_temp)) {
-        if (max_temp <= 250)
-            return FilamentTempType::LowTemp;
-        else if (max_temp < 280)
-            return FilamentTempType::HighLowCompatible;
-        else
-            return FilamentTempType::HighTemp;
-    }
-
-    return Undefine;
+    return Slic3r::get_filament_temp_type(filament_type);
 }
 
 int Print::get_hrc_by_nozzle_type(const NozzleType&type)
@@ -7707,6 +7666,38 @@ void WipeTowerData::construct_mesh(float width, float depth, float height, float
     }
     //wipe_tower_mesh_data->real_wipe_tower_mesh.write_ascii("../wipe_tower_mesh.obj");
    //wipe_tower_mesh_data->real_brim_mesh.write_ascii("../wipe_tower_brim_mesh.obj");
+}
+
+
+// BBS
+std::vector<const PrintInstance*> chain_print_object_instances(const std::vector<const PrintObject*>& print_objects, const Point* start_near)
+{
+	// Order objects using a nearest neighbor search.
+	Points object_reference_points;
+	std::vector<std::pair<size_t, size_t>> instances;
+	for (size_t i = 0; i < print_objects.size(); ++i) {
+		const PrintObject& object = *print_objects[i];
+		for (size_t j = 0; j < object.instances().size(); ++j) {
+			// Sliced PrintObjects are centered, object.instances()[j].shift is the center of the PrintObject in G-code coordinates.
+			object_reference_points.emplace_back(object.instances()[j].shift);
+			instances.emplace_back(i, j);
+		}
+	}
+	// Order objects using nearest neighbor + post-processing (crossing removal + 2-opt).
+	std::vector<size_t> path = chain_points_with_postprocessing(object_reference_points, start_near);
+
+	std::vector<const PrintInstance*> out;
+	out.reserve(path.size());
+	for (size_t idx : path) {
+		const std::pair<size_t, size_t>& inst = instances[idx];
+		out.emplace_back(&print_objects[inst.first]->instances()[inst.second]);
+	}
+	return out;
+}
+
+std::vector<const PrintInstance*> chain_print_object_instances(const Print &print)
+{
+	return chain_print_object_instances(print.objects().vector(), nullptr);
 }
 
 } // namespace Slic3r

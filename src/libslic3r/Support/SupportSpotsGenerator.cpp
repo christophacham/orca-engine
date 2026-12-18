@@ -4,7 +4,7 @@
 #include "ExtrusionEntity.hpp"
 #include "ExtrusionEntityCollection.hpp"
 #include "libslic3r/Flow.hpp"
-#include "GCode/ExtrusionProcessor.hpp"
+#include "ExtrusionProcessor.hpp"
 #include "Line.hpp"
 #include "Point.hpp"
 #include "tbb/parallel_for.h"

@@ -13,7 +13,6 @@
 #include "libslic3r/Layer.hpp"
 #include "libslic3r/Print.hpp"
 #include "libslic3r/PrintConfig.hpp"
-#include "libslic3r/PerimeterGenerator.hpp"
 #include "libslic3r/Feature/FuzzySkin/FuzzySkin.hpp"
 #include <algorithm>
 #include <atomic>

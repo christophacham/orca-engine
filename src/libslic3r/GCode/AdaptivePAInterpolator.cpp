@@ -5,7 +5,7 @@
 
 #include "AdaptivePAInterpolator.hpp"
 #include <map>
-#include "libslic3r/GCode/PchipInterpolatorHelper.hpp"
+#include "libslic3r/Geometry/PchipInterpolatorHelper.hpp"
 #include <exception>
 #include <stdexcept>
 #include <cmath>

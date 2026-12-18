@@ -5,7 +5,7 @@
 #include <iterator>
 #include <libslic3r/Model.hpp>
 #include <libslic3r/Geometry/ConvexHull.hpp>
-#include <libslic3r/Print.hpp>
+#include "FilamentTempType.hpp"
 #include "Arrange.hpp"
 #include <utility>
 #include "Config.hpp"
@@ -166,10 +166,10 @@ ArrangePolygon get_instance_arrange_poly(ModelInstance* instance, const Slic3r::
         std::set<int> filament_temp_types;
         for (auto i : ap.extrude_ids) {
             std::string type_str = filament_types_opt->get_at(i-1);
-            int temp_type = Print::get_filament_temp_type(type_str);
+            int temp_type = get_filament_temp_type(type_str);
             filament_temp_types.insert(temp_type);
         }
-        ap.filament_temp_type = Print::get_compatible_filament_type(filament_temp_types);
+        ap.filament_temp_type = get_compatible_filament_type(filament_temp_types);
     }
 
     // get brim width

@@ -52,7 +52,6 @@
 #include "Utils.hpp"
 #include "InstanceLock.hpp"
 #include "LocalesUtils.hpp"
-#include "Model.hpp"
 #include "TriangleSelector.hpp"
 #include "libslic3r_version.h"
 

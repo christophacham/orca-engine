@@ -20,14 +20,13 @@
 #include "Polygon.hpp"
 #include "Polyline.hpp"
 #include "Line.hpp"
-#include "ShortestPath.hpp"
+#include "ShortestPath2D.hpp"
 #include "libslic3r.h"
 #include "Surface.hpp"
 
 #include <clipper2/clipper.h>
 #include <utility>
 #include <vector>
-#include "ExtrusionEntity.hpp"
 
 // #define CLIPPER_UTILS_DEBUG
 

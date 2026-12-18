@@ -2,7 +2,7 @@
 #define slic3r_NormalUtils_hpp_
 
 #include "Point.hpp"
-#include "Model.hpp"
+#include <admesh/stl.h>
 #include <vector>
 
 namespace Slic3r {

@@ -46,7 +46,6 @@
 #include <Eigen/Dense>
 
 #include <assert.h>
-#include "ExtrusionEntity.hpp"
 
 namespace Slic3r {
 

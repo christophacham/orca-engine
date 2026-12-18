@@ -1,7 +1,9 @@
 #ifndef slic3r_Print_hpp_
 #define slic3r_Print_hpp_
 
+#include "Arrange.hpp"
 #include "Config.hpp"
+#include "FilamentTempType.hpp"
 #include "Model.hpp"
 #include "Polygon.hpp"
 #include "Fill/FillBase.hpp"
@@ -51,7 +53,7 @@
 #include <vector>
 #include <utility>
 
-#include "calib.hpp"
+#include "CalibTypes.hpp"
 
 namespace Slic3r {
 
@@ -69,7 +71,6 @@ class TreeSupport;
 class ExtrusionLayers;
 namespace MultiNozzleUtils { class NozzleGroupResultBase; class LayeredNozzleGroupResult; }
 
-#define MAX_OUTER_NOZZLE_DIAMETER   4
 // BBS: move from PrintObjectSlice.cpp
 struct VolumeSlices
 {
@@ -1041,21 +1042,6 @@ struct StatisticsByExtruderCount
         stats_by_multi_extruder_best.clear();
         stats_by_multi_extruder_curr.clear();
     }
-};
-
-enum FilamentTempType {
-    HighTemp=0,
-    LowTemp,
-    HighLowCompatible,
-    Undefine
-};
-
-enum FilamentCompatibilityType {
-    Compatible,
-    HighLowMixed,
-    //HighLowMixed,
-    //HighMidMixed,
-    InvalidTemperatureRange
 };
 
 // The complete print tray with possibly multiple objects.

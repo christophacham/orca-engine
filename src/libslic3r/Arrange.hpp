@@ -5,7 +5,6 @@
 #include "Point.hpp"
 #include "Polygon.hpp"
 #include "PrintConfig.hpp"
-#include "Print.hpp"
 #include <cmath>
 #include "libslic3r.h"
 #include <vector>
@@ -15,6 +14,7 @@
 #include <ostream>
 
 #define BED_SHRINK_SEQ_PRINT 5
+#define MAX_OUTER_NOZZLE_DIAMETER   4
 
 namespace Slic3r {
 

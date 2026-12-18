@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 #include <queue>
-#include "GCode/ToolOrderUtils.hpp"
+#include "ToolOrderUtils.hpp"
 #include "FilamentGroupUtils.hpp"
 #include "PrintConfig.hpp"
 #include "MultiNozzleUtils.hpp"

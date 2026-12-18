@@ -77,7 +77,6 @@
 #include <ios>
 #include <ostream>
 #include <initializer_list>
-#include "GCodeWriter.hpp"
 
 // BBS: for segment
 #include "Format/3mf.hpp"

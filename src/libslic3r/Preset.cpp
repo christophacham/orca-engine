@@ -86,7 +86,7 @@
 
 #include <sstream>
 #include "PlaceholderParser.hpp"
-#include "libslic3r/GCode/Thumbnails.hpp"
+#include "libslic3r/ThumbnailConfig.hpp"
 
 namespace fs = boost::filesystem;
 using json = nlohmann::json;
